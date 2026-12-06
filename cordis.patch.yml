@@ -1,0 +1,41 @@
+- insert:
+    - id: autosci
+      name: aingstrom-autosci
+    - id: preset-autosci
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: autosci
+        name: AutoSci
+        description: SciMem and SciFlow research
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: Work on the specified scientific research task using the supplied evidence.
+              complete: true
+    - id: preset-autosci-literature
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: autosci-literature
+        name: AutoSci Literature
+        description: Find and fetch sources for SciFlow
+        plugins:
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+    - id: preset-autosci-experiment
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: autosci-experiment
+        name: AutoSci Experiment
+        description: Run experiments through DSH tools
+        plugins:
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
