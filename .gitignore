@@ -1,0 +1,9 @@
+node_modules/
+.autosci-dev/
+.autosci/
+.env
+.env.*
+!.env.example
+.credentials.yaml
+.credentials.yml
+*.tgz
