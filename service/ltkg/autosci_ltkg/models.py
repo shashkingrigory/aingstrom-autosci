@@ -74,3 +74,4 @@ class Search(Request):
     query: Annotated[str, StringConstraints(min_length=1, max_length=2000, strip_whitespace=True)]
     exclude_project: UUID | None = None
     limit: int = Field(default=6, ge=1, le=12)
+    diverse: bool = False

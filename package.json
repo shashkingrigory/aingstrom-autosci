@@ -1,12 +1,12 @@
 {
   "name": "aingstrom-autosci",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "engines": { "node": ">=22.19" },
   "exports": { ".": "./src/dsh.js", "./core": "./src/sciflow.js" },
   "files": [
     "src", "dags", "cordis.patch.yml", "README.md", "LICENSE",
-    "service/ltkg/pyproject.toml", "service/ltkg/autosci_ltkg/*.py", "service/ltkg/autosci_ltkg/schema.cypher"
+    "service/ltkg/pyproject.toml", "service/ltkg/autosci_ltkg/*.py", "service/ltkg/autosci_ltkg/*.cypher"
   ],
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
   "scripts": { "test": "node --test" },

@@ -135,16 +135,25 @@ function advance(state, stage, artifact, guard) {
   if (next === 'done') log(state, 'trace', 'pipeline_completed')
 }
 
-export async function runResearch(directory, { produce, review, enrich, onCheckpoint, signal, maxSteps = 12 }) {
+export async function runResearch(directory, { produce, review, enrich, onCheckpoint, reportEvolution, signal, maxSteps = 12 }) {
   if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 50) throw new Error('Invalid step budget')
   const location = await project(directory)
   return locked(location, async () => {
     const state = await load(location.file)
+    const firstEvent = state.events.length
+    async function finish(stop) {
+      const reports = stop === 'cancelled' ? [] : reportEvolution?.(state.events.slice(firstEvent)) ?? []
+      if (reports.length) {
+        log(state, 'trace', 'evolution_run_measured', { stop, reports })
+        await save(location, state)
+      }
+      return { state, stop, reports }
+    }
     await onCheckpoint?.(state)
     const blockedAttempts = new Map()
     let retry = state.quarantine.findLast(entry => entry.stage === state.stage)?.findings
     for (let step = 0; step < maxSteps && state.stage !== 'done'; step++) {
-      signal?.throwIfAborted()
+      if (signal?.aborted) return finish('cancelled')
       const stage = state.stage
       const phase = {
         workspace: location.workspace,
@@ -187,7 +196,7 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
           const attempts = (blockedAttempts.get(stage) ?? 0) + 1
           blockedAttempts.set(stage, attempts)
           await save(location, state)
-          if (attempts === 2) return { state, stop: 'content_blocked' }
+          if (attempts === 2) return finish('content_blocked')
           continue
         }
         advance(state, stage, artifact, guard)
@@ -196,13 +205,13 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
         if (gate === 'content' && validArtifact) state.quarantine.push({ stage, artifact, findings: [] })
         log(state, 'failure', gate)
         await save(location, state)
-        return { state, stop: gate }
+        return finish(gate)
       }
       retry = undefined
       blockedAttempts.delete(stage)
       await save(location, state)
       await onCheckpoint?.(state)
     }
-    return { state, stop: state.stage === 'done' ? 'done' : 'step_budget' }
+    return finish(state.stage === 'done' ? 'done' : 'step_budget')
   })
 }

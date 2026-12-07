@@ -1,4 +1,5 @@
 import hashlib
+import json
 import math
 import os
 import re
@@ -22,6 +23,11 @@ def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def evidence_fingerprint(project, evidence, title, content, trust, urls):
+    record = [project, evidence, title, content, trust, sorted(filter(None, urls))]
+    return digest(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+
+
 def terms(text):
     return set(re.findall(r"[^\W_]+", text.casefold()))
 
@@ -34,9 +40,9 @@ def cosine(left, right):
 
 
 class EvidenceRetriever(BaseRetriever):
-    def __init__(self, rows, limit, vector):
+    def __init__(self, rows, limit, vector, diverse):
         super().__init__()
-        self.rows, self.limit, self.vector = rows, limit, vector
+        self.rows, self.limit, self.vector, self.diverse = rows, limit, vector, diverse
 
     def _retrieve(self, query_bundle):
         wanted = terms(query_bundle.query_str)
@@ -50,11 +56,25 @@ class EvidenceRetriever(BaseRetriever):
             score = lexical + semantic
             if score > 0:
                 properties = {key: value for key, value in row.items() if key not in ("content", "embedding")}
+                properties["fingerprint"] = evidence_fingerprint(
+                    row["project_id"], row["evidence_id"], row["title"], text, row["trust"], row["sources"],
+                )
                 ranked.append(NodeWithScore(
                     node=TextNode(id_=row["evidence_id"], text=text[:3500], metadata=properties),
                     score=score,
                 ))
-        return sorted(ranked, key=lambda item: (-item.score, item.node.node_id))[:self.limit]
+        ranked.sort(key=lambda item: (-item.score, item.node.node_id))
+        if self.diverse:
+            first = {}
+            later = []
+            for item in ranked:
+                project = item.node.metadata["project_id"]
+                if project in first:
+                    later.append(item)
+                else:
+                    first[project] = item
+            ranked = [*first.values(), *later]
+        return ranked[:self.limit]
 
 
 class LocalEmbedding:
@@ -190,5 +210,5 @@ class TenantStore:
         vector = self.embedder.encode([request.query])[0] if self.embedder and rows else []
         return [
             {**item.node.metadata, "text": item.node.text, "score": item.score}
-            for item in EvidenceRetriever(rows, request.limit, vector).retrieve(request.query)
+            for item in EvidenceRetriever(rows, request.limit, vector, request.diverse).retrieve(request.query)
         ]

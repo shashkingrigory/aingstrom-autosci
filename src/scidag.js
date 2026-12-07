@@ -106,10 +106,16 @@ export async function executeDAG(spec, context, { invoke, signal, trace }) {
   }
 }
 
-export async function runStageDAG(context, options) {
-  const template = templates[context.stage]
+export async function stageTemplate(stage, genome) {
+  const template = templates[stage]
   if (!template) return undefined
-  const spec = JSON.parse(await readFile(template, 'utf8'))
-  if (spec.stage !== context.stage) throw new Error('SciDAG template stage mismatch')
-  return executeDAG(spec, context, options)
+  const bundled = JSON.parse(await readFile(template, 'utf8'))
+  const spec = genome?.dags?.[stage] ?? bundled
+  if (spec.stage !== stage || spec.id !== bundled.id) throw new Error('SciDAG template identity mismatch')
+  return spec
+}
+
+export async function runStageDAG(context, options) {
+  const spec = await stageTemplate(context.stage, options.genome)
+  return spec ? executeDAG(spec, context, options) : undefined
 }

@@ -60,7 +60,9 @@ export async function knowledgeClient(workspace, env = process.env) {
   async function request(path, method, data, signal) {
     const deadline = AbortSignal.timeout(30000)
     const body = JSON.stringify(data)
-    if (hasSecret(body) || body.includes(token)) throw new Error('Credentials cannot enter the knowledge graph')
+    if (body !== undefined && (hasSecret(body) || body.includes(token))) {
+      throw new Error('Credentials cannot enter the knowledge graph')
+    }
     const response = await fetch(new URL(path, base), {
       method, redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -69,15 +71,24 @@ export async function knowledgeClient(workspace, env = process.env) {
     if (!response.ok) throw new Error(`AutoSci knowledge service returned HTTP ${response.status}`)
     return response.json()
   }
+  const draftPath = id => `/v1/evolve/drafts/${encodeURIComponent(id)}`
   return {
     sync(state, signal) {
       return request(`/v1/projects/${encodeURIComponent(state.projectId)}`, 'PUT', knowledgeSnapshot(state), signal)
     },
-    async search(projectId, query, signal) {
+    async search(projectId, query, signal, diverse = false) {
       const result = await request('/v1/search', 'POST', {
-        exclude_project: projectId, query, limit: 6,
+        exclude_project: projectId, query, limit: 6, diverse,
       }, signal)
       return result.evidence
     },
+    active: signal => request('/v1/evolve/active', 'GET', undefined, signal),
+    createDraft: (proposal, signal) => request('/v1/evolve/drafts', 'POST', proposal, signal),
+    inspectDraft: (id, signal) => request(draftPath(id), 'GET', undefined, signal),
+    applyDraft: (id, signal) => request(`${draftPath(id)}/apply`, 'POST', undefined, signal),
+    rollback: signal => request('/v1/evolve/rollback', 'POST', undefined, signal),
+    record: (report, signal) => request('/v1/evolve/runs', 'POST', report, signal),
+    monitor: signal => request('/v1/evolve/monitor', 'GET', undefined, signal),
+    history: signal => request('/v1/evolve/history', 'GET', undefined, signal),
   }
 }

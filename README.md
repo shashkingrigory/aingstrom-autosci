@@ -1,6 +1,6 @@
 # Aingstrom AutoSci
 
-Research workflows from [PKU-DAIR AutoSci](https://github.com/PKU-DAIR/AutoSci) adapted to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). The bundle includes SciMem, SciFlow, an optional long-term knowledge graph and SciDAG. It follows the [AutoSci paper](https://arxiv.org/abs/2605.31468) and the upstream [arxiv-v1 snapshot](https://github.com/PKU-DAIR/AutoSci/tree/arxiv-v1). See the MIT [license](LICENSE).
+Research workflows from [PKU-DAIR AutoSci](https://github.com/PKU-DAIR/AutoSci) adapted to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). The bundle includes SciMem, SciFlow, an optional long-term knowledge graph, SciDAG and SciEvolve. It follows the [AutoSci paper](https://arxiv.org/abs/2605.31468) and the upstream [arxiv-v1 snapshot](https://github.com/PKU-DAIR/AutoSci/tree/arxiv-v1). See the MIT [license](LICENSE).
 
 ## Install
 
@@ -8,7 +8,7 @@ The Web profile of DeepSeek Harness `0.2.2-rc.5` is the reference runtime. Local
 
 ```powershell
 npm pack
-dsh plugin --profile web add file:./aingstrom-autosci-0.2.0.tgz
+dsh plugin --profile web add file:./aingstrom-autosci-0.3.0.tgz
 dsh web
 ```
 
@@ -66,6 +66,23 @@ Start or resume project A to publish its accepted active evidence. Run `/autosci
 
 ## Stage 2 · SciDAG
 
-Use `/autosci run --dag` to enable the versioned templates for Ideation, Experiment and Rebuttal. Each operator invocation runs as a fresh DSH child with the parent session's model. The runner resolves dependencies, validates grounds for cited evidence and logs node outcomes and elapsed times. The stage agent receives proposals and unresolved blockers, then produces the regular stage artifact for Form validation and independent Content review. Run without `--dag` for the shorter path. SciEvolve and its template update commands are reserved for stage 3.
+Use `/autosci run --dag` to enable the versioned templates for Ideation, Experiment and Rebuttal. Each operator invocation runs as a fresh DSH child with the parent session's model. The runner resolves dependencies, validates grounds for cited evidence and logs node outcomes and elapsed times. The stage agent receives proposals and unresolved blockers, then produces the regular stage artifact for Form validation and independent Content review. Run without `--dag` for the shorter path.
+
+## Stage 3 · SciEvolve
+
+Upgrade both the DSH bundle and the Python service to 0.3.0. Restart the service with its existing data directory and credential map. SciEvolve adds tables to each tenant's existing database on demand.
+
+| Command | Reviewed draft |
+| --- | --- |
+| `/autosci dream` | Proposed associations and untested hypotheses grounded in current cited evidence from at least two synchronized projects. |
+| `/autosci forge [stage]` | A reusable SciFlow procedure supplement based on stage-level failure and warning counts. |
+| `/autosci morph [stage]` | A validated, bounded revision of a SciDAG template for Ideation, Experiment or Rebuttal. |
+
+1. Run a research project and invoke a skill above. DSH uses its selected model for both the proposer and a separate reviewer. A blocked proposal cannot become a draft.
+2. Use `/autosci inspect <draft-id>` to see the proposal and review. Run `/autosci apply <draft-id>` to activate it for the next run. Concurrent drafts based on a superseded version require regeneration.
+3. Use `/autosci history` to inspect recent activation and rollback events. Use `/autosci rollback` to restore the parent snapshot. The graph checks Dream evidence fingerprints again at application and omits leads whose supporting evidence later changes.
+4. Use `/autosci monitor` to compare the active version and its parent. Reports group by stage, model, bundle version and DAG mode. A fall in artifact acceptance greater than 10 percentage points is flagged after at least five measured samples per version in that group. Warnings, revisions and operator failures remain visible as separate counters. The flag is advisory. Sync pending reports with `/autosci sync`.
+
+Each DSH run reads one version at startup. The tenant database stores its drafts, immutable snapshots and audit events. Model proposals can update procedure text, graph insights and DAG structure. The packaged code, tool permissions, Trust Guard checks and shared templates stay under repository control. If the evolution service is unavailable, the run reports its fallback to the bundled genome.
 
 Run `npm test` for the credential-free pipeline checks.
