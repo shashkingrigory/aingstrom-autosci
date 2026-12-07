@@ -21,12 +21,16 @@ export const guardSchema = object({
   findings: array(string),
 })
 
+const paper = object({
+  id: string, title: string, url: string, excerpt: string, findings: string,
+})
+paper.properties.entities = array(object({
+  kind: { type: 'string', enum: ['concept', 'method', 'foundation', 'person'] },
+  name: string, quote: string,
+}))
+
 export const schemas = {
-  literature: object({
-    papers: array(object({
-      id: string, title: string, url: string, excerpt: string, findings: string,
-    })),
-  }),
+  literature: object({ papers: array(paper) }),
   ideation: object({
     hypothesis: string, rationale: string, paperIds: array(string), expectedOutcome: string,
   }),
@@ -50,10 +54,10 @@ export function validate(schema, value, field = 'artifact') {
   switch (schema.type) {
     case 'object':
       if (!value || typeof value !== 'object' || Array.isArray(value)) invalid()
-      if (Object.keys(value).length !== Object.keys(schema.properties).length) invalid()
+      if (Object.keys(value).some(name => !Object.hasOwn(schema.properties, name))) invalid()
       for (const [name, child] of Object.entries(schema.properties)) {
-        if (!Object.hasOwn(value, name)) throw new Error(`Missing ${field}.${name}`)
-        validate(child, value[name], `${field}.${name}`)
+        if (Object.hasOwn(value, name)) validate(child, value[name], `${field}.${name}`)
+        else if (schema.required.includes(name)) throw new Error(`Missing ${field}.${name}`)
       }
       break
     case 'array':
@@ -98,6 +102,11 @@ export async function verifyForm(stage, artifact, state, { workspace, experiment
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(paper.id)) throw new Error('Invalid paper ID')
       const url = URL.parse(paper.url)
       if (url?.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid source URL')
+      for (const entity of paper.entities ?? []) {
+        if (entity.name.length > 240 || entity.quote.length > 500 || !paper.excerpt.includes(entity.quote)) {
+          throw new Error('Paper entities need an exact quote from the supplied excerpt')
+        }
+      }
     }
   }
   if (stage === 'ideation' || stage === 'writing') {

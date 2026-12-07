@@ -135,17 +135,25 @@ function advance(state, stage, artifact, guard) {
   if (next === 'done') log(state, 'trace', 'pipeline_completed')
 }
 
-export async function runResearch(directory, { produce, review, signal, maxSteps = 12 }) {
+export async function runResearch(directory, { produce, review, enrich, onCheckpoint, signal, maxSteps = 12 }) {
   if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 50) throw new Error('Invalid step budget')
   const location = await project(directory)
   return locked(location, async () => {
     const state = await load(location.file)
+    await onCheckpoint?.(state)
     const blockedAttempts = new Map()
     let retry = state.quarantine.findLast(entry => entry.stage === state.stage)?.findings
     for (let step = 0; step < maxSteps && state.stage !== 'done'; step++) {
       signal?.throwIfAborted()
       const stage = state.stage
-      const phase = { workspace: location.workspace, signal }
+      const phase = {
+        workspace: location.workspace,
+        signal,
+        trace: async (type, action, fields) => {
+          log(state, type, action, fields)
+          await save(location, state)
+        },
+      }
       log(state, 'trace', 'stage_started')
       let artifact
       let validArtifact = false
@@ -160,13 +168,15 @@ export async function runResearch(directory, { produce, review, signal, maxSteps
           phase.experimentPrefix = `.autosci/experiments/${id}/`
           await mkdir(phase.experimentDir, { mode: 0o700 })
         }
-        artifact = await produce(reviewContext(state, undefined, undefined, retry), phase)
+        const context = reviewContext(state, undefined, undefined, retry)
+        const enrichment = await enrich?.(context, { projectId: state.projectId, signal })
+        artifact = await produce({ ...context, ...enrichment }, phase)
         signal?.throwIfAborted()
         gate = 'form'
         const evidence = await verifyForm(stage, artifact, state, phase)
         validArtifact = true
         gate = 'content'
-        const guard = await review(reviewContext(state, artifact, evidence), phase)
+        const guard = await review({ ...reviewContext(state, artifact, evidence), ...enrichment }, phase)
         signal?.throwIfAborted()
         validate(guardSchema, guard, 'guard review')
         if (guard.verdict !== 'Pass' && !guard.findings.length) throw new Error('Guard findings are required')
@@ -191,6 +201,7 @@ export async function runResearch(directory, { produce, review, signal, maxSteps
       retry = undefined
       blockedAttempts.delete(stage)
       await save(location, state)
+      await onCheckpoint?.(state)
     }
     return { state, stop: state.stage === 'done' ? 'done' : 'step_budget' }
   })

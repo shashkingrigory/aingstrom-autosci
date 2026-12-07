@@ -7,3 +7,10 @@ node_modules/
 .credentials.yaml
 .credentials.yml
 *.tgz
+__pycache__/
+.venv/
+*.lbug
+*.lbug.*
+*.egg-info/
+llama_index.egg-info/
+build/

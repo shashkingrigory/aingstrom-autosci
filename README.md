@@ -1,6 +1,6 @@
 # Aingstrom AutoSci
 
-Research workflows from [PKU-DAIR AutoSci](https://github.com/PKU-DAIR/AutoSci) adapted to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). This bundle implements the first-stage core based on the [AutoSci paper](https://arxiv.org/abs/2605.31468) and the upstream [arxiv-v1 snapshot](https://github.com/PKU-DAIR/AutoSci/tree/arxiv-v1). See the MIT [license](LICENSE).
+Research workflows from [PKU-DAIR AutoSci](https://github.com/PKU-DAIR/AutoSci) adapted to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). The bundle includes SciMem, SciFlow, an optional long-term knowledge graph and SciDAG. It follows the [AutoSci paper](https://arxiv.org/abs/2605.31468) and the upstream [arxiv-v1 snapshot](https://github.com/PKU-DAIR/AutoSci/tree/arxiv-v1). See the MIT [license](LICENSE).
 
 ## Install
 
@@ -8,7 +8,7 @@ The Web profile of DeepSeek Harness `0.2.2-rc.5` is the reference runtime. Local
 
 ```powershell
 npm pack
-dsh plugin --profile web add file:./aingstrom-autosci-0.1.0.tgz
+dsh plugin --profile web add file:./aingstrom-autosci-0.2.0.tgz
 dsh web
 ```
 
@@ -34,6 +34,38 @@ Literature agents use DSH web tools. If the profile exposes HTTP fetch without a
 - SciFlow runs Literature, Ideation, Experiment, Writing and Rebuttal as fresh DSH child sessions. Code owns the stage transitions and targeted revisions.
 - Trust Guard validates form and file evidence before an independent child reviews support and consistency. `Warn` admits a candidate with findings. `Block` quarantines it outside the accepted working set. The peer-review agent at Rebuttal is separate from this write gate.
 - Active Memory, accepted history, quarantined candidates and reviews are saved in `.autosci/vault/active_memory.json`. `traces.jsonl` and `failures.jsonl` record metadata about progress and outcomes. Experiment code and machine-readable results stay in `.autosci/experiments/`.
-- This release covers the core local lifecycle. The cross-project graph, SciDAG, SciEvolve and upstream's complete library of research skills are outside this stage.
+## Stage 2 · Long-term research memory
+
+The optional Python service uses one LadybugDB file and one database owner per tenant. Each token maps to its tenant on the server. Run the service locally with Python 3.11–3.15. Use a directory accessible only to your OS account for service data and credentials. Each DSH process uses the credential of the tenant it serves.
+
+In PowerShell, from the repository root:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install './service/ltkg[vector]'
+$ltkg = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Aingstrom\AutoSci'
+$map = Join-Path $ltkg 'tenant-credentials.json'
+$token = Join-Path $ltkg 'local.token'
+.\.venv\Scripts\autosci-ltkg.exe add-tenant --tenant local --credentials $map --token-file $token
+.\.venv\Scripts\autosci-ltkg.exe serve --credentials $map --data-dir (Join-Path $ltkg 'databases') --embeddings
+```
+
+Create the tenant once. In a separate terminal, point DSH to the credential file:
+
+```powershell
+$ltkg = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Aingstrom\AutoSci'
+$env:AUTOSCI_LTKG_TOKEN_FILE = Join-Path $ltkg 'local.token'
+dsh web
+```
+
+The default endpoint is `http://127.0.0.1:8765`. Set `AUTOSCI_LTKG_URL` for another loopback port. The service uses a `LadybugPropertyGraphStore` adapter with the AutoSci schema and a LlamaIndex retriever that ranks graph evidence by terms and, with `--embeddings`, local multilingual vectors. The first model initialization downloads model weights. Vectors are stored in the tenant database and ranked exactly for the local workload. Start without `--embeddings` for graph and term retrieval. Resync prior projects after enabling embeddings.
+
+On Windows, if Ladybug reports a native DLL load error, set `AUTOSCI_LTKG_DLL_DIR` in the service terminal to the directory containing OpenSSL 3's `libssl-3-x64.dll` and `libcrypto-3-x64.dll`. A regular Git for Windows installation may provide them in `C:\Program Files\Git\mingw64\bin`.
+
+Start or resume project A to publish its accepted active evidence. Run `/autosci sync` to publish an existing project or retry a pending sync. Open a separate directory for project B and start a related question using the same tenant. SciFlow retrieves evidence from other projects with source URLs and project IDs. A revision replaces the project's prior active evidence, and old snapshots cannot overwrite newer ones. When the service is temporarily unavailable, SciFlow continues with Active Memory and reports the failure on return.
+
+## Stage 2 · SciDAG
+
+Use `/autosci run --dag` to enable the versioned templates for Ideation, Experiment and Rebuttal. Each operator invocation runs as a fresh DSH child with the parent session's model. The runner resolves dependencies, validates grounds for cited evidence and logs node outcomes and elapsed times. The stage agent receives proposals and unresolved blockers, then produces the regular stage artifact for Form validation and independent Content review. Run without `--dag` for the shorter path. SciEvolve and its template update commands are reserved for stage 3.
 
 Run `npm test` for the credential-free pipeline checks.

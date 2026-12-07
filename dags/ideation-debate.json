@@ -1,0 +1,11 @@
+{
+  "id": "ideation-debate",
+  "version": 1,
+  "stage": "ideation",
+  "output": "variants",
+  "nodes": [
+    { "id": "hypotheses", "op": "gene", "from": ["context"], "count": 3 },
+    { "id": "critique", "op": "deba", "from": ["hypotheses"], "count": 2 },
+    { "id": "variants", "op": "vari", "from": ["hypotheses", "critique"], "angles": ["ablation", "alternative metric"] }
+  ]
+}

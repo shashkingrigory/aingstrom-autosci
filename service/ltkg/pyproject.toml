@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aingstrom-autosci-ltkg"
+version = "0.2.0"
+requires-python = ">=3.11,<3.16"
+dependencies = [
+  "ladybug==0.23.1",
+  "llama-index-core==0.14.26",
+  "llama-index-graph-stores-ladybug==0.3.4",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30,<1",
+]
+
+[project.optional-dependencies]
+vector = ["fastembed>=0.7,<1"]
+test = ["httpx>=0.28,<1"]
+
+[project.scripts]
+autosci-ltkg = "autosci_ltkg.cli:main"
+
+[tool.setuptools.package-data]
+autosci_ltkg = ["schema.cypher"]

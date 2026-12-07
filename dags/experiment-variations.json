@@ -1,0 +1,10 @@
+{
+  "id": "experiment-variations",
+  "version": 1,
+  "stage": "experiment",
+  "output": "design",
+  "nodes": [
+    { "id": "controls", "op": "vari", "from": ["context"], "angles": ["control and baseline", "ablations and measurement"] },
+    { "id": "design", "op": "ens", "from": ["controls"] }
+  ]
+}

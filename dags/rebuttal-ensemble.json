@@ -1,0 +1,10 @@
+{
+  "id": "rebuttal-ensemble",
+  "version": 1,
+  "stage": "rebuttal",
+  "output": "ensemble",
+  "nodes": [
+    { "id": "reviews", "op": "vari", "from": ["context"], "angles": ["methodology and baseline", "statistical validity", "citation grounding"] },
+    { "id": "ensemble", "op": "ens", "from": ["reviews"] }
+  ]
+}

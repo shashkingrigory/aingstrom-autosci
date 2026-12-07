@@ -1,6 +1,8 @@
 import { guardSchema, schemas } from './artifacts.js'
 import { childPrompt, guardInstructions, instructions } from './prompts.js'
 import { addFeedback, initialize, runResearch, status } from './sciflow.js'
+import { knowledgeClient } from './long-term.js'
+import { runStageDAG } from './scidag.js'
 
 export const name = 'aingstrom-autosci'
 export const inject = ['commands', 'subagents', 'workingDirectory']
@@ -53,7 +55,7 @@ export function apply(ctx) {
   ctx.commands.register({
     name: 'autosci',
     description: 'Initialize, run or inspect an AutoSci research project',
-    input: { hint: 'init <question> | run | status | feedback <reviewer comments>' },
+    input: { hint: 'init <question> | run [--dag] | sync | status | feedback <reviewer comments>' },
     recordInput: false,
     async handler({ agent, rawInput, signal }) {
       const [action, ...rest] = rawInput.trim().split(/\s+/)
@@ -72,25 +74,66 @@ export function apply(ctx) {
           case 'feedback':
             await addFeedback(workspace, text)
             return success('Reviewer feedback recorded. Run /autosci run to respond.')
+          case 'sync': {
+            const knowledge = await knowledgeClient(workspace)
+            if (!knowledge) return failure('Configure the local AutoSci knowledge service first.')
+            await knowledge.sync(await status(workspace), signal)
+            return success('Current accepted evidence synchronized.')
+          }
           case 'run': {
-            if (rest.length) return failure('Use /autosci run without arguments.')
+            if (rest.length && !(rest.length === 1 && rest[0] === '--dag')) return failure('Use /autosci run [--dag].')
             if (!agent.model.current()) return failure('Select a model in DSH before starting AutoSci.')
+            const knowledge = await knowledgeClient(workspace)
+            let syncFailed = false
+            let searchFailed = false
+            let operatorDAG
             const { state, stop } = await runResearch(workspace, {
               signal,
-              produce(context, phase) {
+              async onCheckpoint(state) {
+                if (!knowledge) return
+                try {
+                  await knowledge.sync(state, signal)
+                  syncFailed = false
+                } catch { syncFailed = true }
+              },
+              async enrich(context, { projectId, signal }) {
+                if (!knowledge) return {}
+                try {
+                  const query = [context.project, context.active.ideation?.hypothesis].filter(Boolean).join(' ').slice(0, 2000)
+                  return { longTermEvidence: await knowledge.search(projectId, query, signal) }
+                } catch {
+                  signal.throwIfAborted()
+                  searchFailed = true
+                  return {}
+                }
+              },
+              async produce(context, phase) {
                 const { stage } = context
-                return child(ctx, agent, stage, presetFor(stage), instructions[stage], schemas[stage], context, phase)
+                operatorDAG = rest.length ? await runStageDAG(context, {
+                  signal, trace: phase.trace,
+                  invoke: (op, instruction, schema, input) =>
+                    child(ctx, agent, `dag-${op}`, 'autosci', instruction, schema, input, phase),
+                }) : undefined
+                const instruction = instructions[stage] +
+                  '\nUse long-term evidence as leads. Index primary sources in this project before citing them. If supplied, treat Operator DAG proposals as advisory and resolve their evidence-backed blockers before accepting a manuscript.'
+                return child(ctx, agent, stage, presetFor(stage), instruction, schemas[stage], {
+                  ...context, ...(operatorDAG ? { operatorDAG } : {}),
+                }, phase)
               },
               review(context, phase) {
                 const preset = context.stage === 'literature' ? 'autosci-literature' : 'autosci'
-                return child(ctx, agent, 'trust-guard', preset, guardInstructions, guardSchema, context, phase)
+                return child(ctx, agent, 'trust-guard', preset, guardInstructions, guardSchema, {
+                  ...context, ...(operatorDAG ? { operatorDAG } : {}),
+                }, phase)
               },
             })
-            const message = `${stopMessages[stop]} Current stage: ${state.stage}.`
+            const message = `${stopMessages[stop]} Current stage: ${state.stage}.` +
+              (syncFailed ? ' Knowledge sync pending. Retry with /autosci sync.' : '') +
+              (searchFailed ? ' Long-term search was unavailable during this run.' : '')
             return ['done', 'step_budget', 'cancelled'].includes(stop) ? success(message) : failure(message)
           }
           default:
-            return success('Use /autosci init <question>, /autosci run, /autosci status or /autosci feedback <comments>.')
+            return success('Use /autosci init <question>, /autosci run [--dag], /autosci sync, /autosci status or /autosci feedback <comments>.')
         }
       } catch (error) {
         if (error instanceof SyntaxError) return failure('Active Memory could not be parsed.')
