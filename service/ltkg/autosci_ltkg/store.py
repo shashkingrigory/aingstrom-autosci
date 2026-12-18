@@ -192,10 +192,11 @@ class TenantStore:
                     id=evidence_id, tid=digest(value.casefold()), name=value,
                 )
 
-    def search(self, request):
+    def search(self, request, project_id=None):
         with self.lock:
             rows = self.query(
                 "MATCH (p:ResearchProject)-[:HAS_EVIDENCE]->(e:ResearchEvidence) WHERE p.id <> $exclude "
+                "AND ($project = '' OR p.id = $project) "
                 "OPTIONAL MATCH (e)-[:CITES_SOURCE]->(s:SourcePaper) "
                 "OPTIONAL MATCH (e)-[:USES_METHOD]->(m:ResearchMethod) "
                 "OPTIONAL MATCH (e)-[:MEASURES_CONCEPT]->(c:ResearchConcept) "
@@ -205,7 +206,8 @@ class TenantStore:
                 "CASE WHEN p.embedding_model = $model THEN e.embedding ELSE CAST([] AS DOUBLE[]) END AS embedding, "
                 "m.name AS method, c.name AS concept, collect(DISTINCT s.url) AS sources, "
                 "collect(DISTINCT n.name) AS entities",
-                exclude=str(request.exclude_project or ""), model=self.embedder.name if self.embedder else "",
+                exclude=str(request.exclude_project or ""), project=str(project_id or ""),
+                model=self.embedder.name if self.embedder else "",
             )
         vector = self.embedder.encode([request.query])[0] if self.embedder and rows else []
         return [

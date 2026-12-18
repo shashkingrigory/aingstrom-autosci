@@ -15,6 +15,9 @@ label{display:block;margin:10px 0 4px} form{display:grid;gap:8px;margin-bottom:1
 article{background:#fff;border:1px solid #d5ded3;border-radius:12px;padding:17px;margin:12px 0;overflow-wrap:anywhere}
 article h3{margin:0 0 8px}article p{white-space:pre-wrap} a{color:#176653} small{color:#4b6a60} li{margin-bottom:13px}
 #notice{color:#8e2c32;min-height:20px} .paper-title{font-weight:650} .empty{color:#4b6a60}
+.library{border:1px solid #cdd7cd;border-radius:12px;padding:14px;margin:16px 0}
+.library summary{cursor:pointer;font-weight:650}.library form{grid-template-columns:1fr auto;margin:12px 0}
+.save-paper{width:auto;padding:6px 10px;font-size:13px;margin:4px 0}
 @media(max-width:720px){main{grid-template-columns:1fr;gap:16px}aside{border-right:0;border-bottom:1px solid #cdd7cd;padding-right:0}}
 </style>
 <header>Aingstrom</header>
@@ -29,6 +32,11 @@ article h3{margin:0 0 8px}article p{white-space:pre-wrap} a{color:#176653} small
 <h1>Обзор литературы</h1>
 <p id="notice" role="status"></p>
 <form id="question-form"><label for="question">Исследовательский вопрос</label><textarea id="question" name="question" maxlength="4000" required placeholder="Например, в каких условиях гибридный RRF улучшает Recall@5?"></textarea><button>Найти литературу</button></form>
+<details class="library" id="library">
+<summary>Библиотека проекта</summary>
+<form id="library-form"><input name="query" maxlength="2000" placeholder="Поиск по сохранённым статьям" aria-label="Поиск по сохранённым статьям"><button>Найти</button></form>
+<div id="library-results" aria-live="polite"></div>
+</details>
 <div id="runs" aria-label="История запусков"></div>
 </section>
 </main>
@@ -37,6 +45,7 @@ const byId=id=>document.getElementById(id);
 const projects=byId('projects'),chats=byId('chats'),runs=byId('runs');
 let catalog={projects:[],chats:[]};
 let lastRuns;
+let savedPapers = new Set();
 const labels={queued:'В очереди',running:'Идёт поиск и проверка',completed:'Обзор готов',failed:'Обзор не принят'};
 async function api(path, body){
   const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -61,7 +70,39 @@ function chooseChats(chat){
 }
 async function refresh(project,chat){
   catalog=await api('/api/workspace');
-  options(projects,catalog.projects,project);chooseChats(chat);await history();
+  options(projects,catalog.projects,project);chooseChats(chat);await changeLibrary();await history();
+}
+function paperLink(parent,url){
+  const parsed=new URL(url);
+  if(parsed.protocol!=='https:')return;
+  const link=element(parent,'a',url);
+  link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';
+}
+function doiOf(url){
+  const source=new URL(url);
+  if(!['doi.org','dx.doi.org'].includes(source.hostname))return '';
+  try{return decodeURIComponent(source.pathname.slice(1)).toLowerCase();}catch{return '';}
+}
+async function changeLibrary(){
+  byId('library-form').reset();
+  await loadLibrary('');
+}
+async function loadLibrary(query){
+  const project=selected(projects);
+  const results=byId('library-results');
+  if(!project){savedPapers=new Set();results.replaceChildren();return;}
+  const data=await api('/api/library?'+new URLSearchParams({project_id:project,q:query}));
+  if(project!==selected(projects))return;
+  results.replaceChildren();
+  if(!query)savedPapers=new Set(data.papers.map(row=>row.doi));
+  const items=query?data.matches:data.papers.map(({paper})=>({title:paper.title,sources:[paper.url]}));
+  if(!items.length){element(results,'p',query?'Совпадений нет.':'Сохраните статью из обзора.');return;}
+  for(const item of items){
+    const card=element(results,'article','');
+    element(card,'h3',item.title);
+    for(const url of item.sources)paperLink(card,url);
+    if(item.text)element(card,'p',item.text);
+  }
 }
 async function history(){
   const chat=selected(chats);
@@ -81,10 +122,20 @@ async function history(){
     for(const paper of run.review.artifact.papers){
       const item=element(list,'li','');
       element(item,'p',paper.title).className='paper-title';
-      const url=new URL(paper.url);
-      if(url.protocol==='https:'){
-        const link=element(item,'a',paper.url);
-        link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+      paperLink(item,paper.url);
+      const doi=doiOf(paper.url);
+      if(doi){
+        const button=element(item,'button',savedPapers.has(doi)?'В библиотеке':'В библиотеку');
+        button.className='save-paper';button.disabled=savedPapers.has(doi);
+        button.addEventListener('click',()=>{
+          const project=selected(projects);
+          button.disabled=true;
+          safe(api('/api/library',{doi,run_id:run.id,project_id:project}).then(async ()=>{
+            if(project!==selected(projects))return;
+            savedPapers.add(doi);button.textContent='В библиотеке';
+            await changeLibrary();lastRuns=undefined;await history();
+          }).catch(error=>{button.disabled=false;throw error;}));
+        });
       }
       element(item,'p',paper.findings);
     }
@@ -107,11 +158,14 @@ function bind(id,action){
     }));
   });
 }
-projects.addEventListener('change',()=>{chooseChats();safe(history());});
+projects.addEventListener('change',()=>{chooseChats();safe(changeLibrary().then(history));});
 chats.addEventListener('change',()=>{byId('question-form').querySelector('button').disabled=!selected(chats);safe(history());});
 bind('project-form',async values=>{const record=await api('/api/projects',values);await refresh(record.id);});
 bind('chat-form',async values=>{const id=selected(projects);const record=await api('/api/chats',{...values,project_id:id});await refresh(id,record.id);});
 bind('question-form',async values=>{await api('/api/runs',{...values,chat_id:selected(chats)});await history();});
+byId('library-form').addEventListener('submit',event=>{
+  event.preventDefault();safe(loadLibrary(new FormData(event.currentTarget).get('query').trim()));
+});
 for(const id of ['chat-form','question-form'])byId(id).querySelector('button').disabled=true;
 safe(refresh());setInterval(()=>safe(history()),3000);
 </script>

@@ -5,6 +5,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca
 ENV PATH="/opt/dsh-venv/bin:${PATH}" DSH_HOME="/home/node/.dsh" PYTHONUNBUFFERED=1
 RUN python3 -m venv /opt/dsh-venv \
     && pip install --no-cache-dir deepseek-harness-sdk==0.3.0rc2 'psycopg[binary]==3.2.13'
+COPY service/ltkg/pyproject.toml /tmp/ltkg/pyproject.toml
+COPY service/ltkg/autosci_ltkg /tmp/ltkg/autosci_ltkg
+RUN pip install --no-cache-dir /tmp/ltkg && rm -rf /tmp/ltkg
 WORKDIR /app
 COPY --chown=node:node package.json README.md LICENSE cordis.patch.yml ./
 COPY --chown=node:node src ./src

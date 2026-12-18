@@ -9,13 +9,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import sleep
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
 from deepseek_harness import DeepSeekHarness
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from library import LibraryIndex, list_papers, normalize_doi, save_paper
 
 DEPLOY = Path(__file__).resolve().parent
 MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash")
@@ -120,7 +121,8 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if path == "/healthz":
             try:
                 with connect() as db:
@@ -151,6 +153,22 @@ class Handler(BaseHTTPRequestHandler):
                     WHERE chat_id=%s ORDER BY created_at, id
                 """, (chat_id,)).fetchall()
             self.respond(HTTPStatus.OK, {"runs": rows})
+        elif path == "/api/library":
+            params = parse_qs(url.query)
+            try:
+                project = UUID(params.get("project_id", [""])[0])
+                query = params.get("q", [""])[0].strip()
+                if len(query) > 2000:
+                    raise ValueError("Query is too long")
+                if query:
+                    matches = self.server.library.search(connect, project, query)
+                    self.respond(HTTPStatus.OK, {"matches": matches})
+                else:
+                    with connect() as db:
+                        papers = list_papers(db, project)
+                    self.respond(HTTPStatus.OK, {"papers": papers})
+            except ValueError:
+                self.respond(HTTPStatus.BAD_REQUEST, {"error": "Check the project or query"})
         else:
             self.respond(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
@@ -182,10 +200,20 @@ class Handler(BaseHTTPRequestHandler):
                     chat_id = UUID(text_field(payload, "chat_id", 36))
                     db.execute("INSERT INTO runs(id,chat_id,question) VALUES (%s,%s,%s)", (record_id, chat_id, question))
                     print(f"Literature run queued: {record_id}", flush=True)
+                elif path == "/api/library":
+                    project = UUID(text_field(payload, "project_id", 36))
+                    run = UUID(text_field(payload, "run_id", 36))
+                    doi = normalize_doi(text_field(payload, "doi", 2000))
+                    if not doi:
+                        raise ValueError("Invalid DOI")
+                    created = save_paper(db, project, run, doi)
                 else:
                     self.respond(HTTPStatus.NOT_FOUND, {"error": "Not found"})
                     return
-            self.respond(HTTPStatus.CREATED, {"id": record_id})
+            if path == "/api/library":
+                self.respond(HTTPStatus.CREATED if created else HTTPStatus.OK, {"doi": doi, "created": created})
+            else:
+                self.respond(HTTPStatus.CREATED, {"id": record_id})
         except (ValueError, psycopg.errors.ForeignKeyViolation):
             self.respond(HTTPStatus.BAD_REQUEST, {"error": "Check the submitted fields"})
 
@@ -215,10 +243,15 @@ if __name__ == "__main__":
         if not os.getenv(key):
             raise SystemExit(f"Missing environment variable {key}")
     initialize_database()
-    with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler) as server:
-        Thread(target=work, daemon=True).start()
-        if os.getenv("AINGSTROM_PILOT_CHECK") == "1":
-            from pilot_check import verify
+    library = LibraryIndex()
+    try:
+        with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler) as server:
+            server.library = library
+            Thread(target=work, daemon=True).start()
+            if os.getenv("AINGSTROM_PILOT_CHECK") == "1":
+                from pilot_check import verify
 
-            Thread(target=verify, daemon=True).start()
-        server.serve_forever()
+                Thread(target=verify, daemon=True).start()
+            server.serve_forever()
+    finally:
+        library.close()

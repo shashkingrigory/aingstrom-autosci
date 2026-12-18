@@ -57,7 +57,7 @@ class Artifact(Request):
 class Snapshot(Request):
     title: Annotated[str, StringConstraints(min_length=1, max_length=4000, strip_whitespace=True)]
     revision: int = Field(ge=0, le=2**53 - 1)
-    papers: list[Paper] = Field(max_length=20)
+    papers: list[Paper] = Field(max_length=1000)
     artifacts: list[Artifact] = Field(max_length=3)
 
     @model_validator(mode="after")

@@ -26,3 +26,12 @@ CREATE TABLE IF NOT EXISTS runs (
 
 CREATE INDEX IF NOT EXISTS runs_chat ON runs(chat_id, created_at);
 CREATE INDEX IF NOT EXISTS runs_queued ON runs(created_at) WHERE status = 'queued';
+
+CREATE TABLE IF NOT EXISTS library_papers (
+    project_id uuid NOT NULL REFERENCES projects(id),
+    doi text NOT NULL,
+    source_run_id uuid NOT NULL REFERENCES runs(id),
+    paper jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (project_id, doi)
+);
