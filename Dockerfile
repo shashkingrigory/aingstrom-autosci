@@ -12,6 +12,7 @@ COPY --chown=node:node dags ./dags
 COPY --chown=node:node deploy ./deploy
 USER node
 RUN dsh --profile sdk --dump-default-config >/dev/null \
-    && npm pack --silent \
-    && dsh plugin --profile sdk add "file:/app/$(node -p 'require("./package.json").name + "-" + require("./package.json").version').tgz"
+    && npm pack --pack-destination /tmp \
+    && dsh plugin --profile sdk add "file:/tmp/$(node -p 'require("./package.json").name + "-" + require("./package.json").version').tgz"
 CMD ["python", "deploy/staging.py"]
+
