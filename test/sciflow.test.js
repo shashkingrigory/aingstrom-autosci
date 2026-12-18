@@ -20,6 +20,39 @@ const literature = {
   })),
 }
 
+test('standalone literature reviews use Trust Guard without advancing SciFlow', async t => {
+  const dir = await workspace(t)
+  const before = await status(dir)
+  const pipeline = {
+    literatureQuestion: 'Where has RRF been evaluated?',
+    async produce(context) {
+      assert.equal(context.stage, 'literature')
+      assert.equal(context.project, 'Where has RRF been evaluated?')
+      return literature
+    },
+    async review(context) {
+      assert.equal(context.stage, 'literature')
+      assert.equal(context.candidate.papers.length, 3)
+      return pass
+    },
+  }
+  const result = await runResearch(dir, pipeline)
+  assert.equal(result.stop, 'done')
+  assert.equal(result.literatureReview.artifact.papers[0].url, 'https://example.org/a')
+  const blocked = await runResearch(dir, {
+    ...pipeline,
+    review: async () => ({ verdict: 'Block', findings: ['Source unavailable'] }),
+  })
+  assert.equal(blocked.stop, 'content_blocked')
+  const after = await status(dir)
+  assert.equal(after.problem, before.problem)
+  assert.equal(after.stage, before.stage)
+  assert.deepEqual(after.active, before.active)
+  assert.deepEqual(after.history, before.history)
+  assert.deepEqual(after.literatureReviews, [result.literatureReview])
+  assert.equal(after.quarantine.length, 2)
+})
+
 async function produce({ stage }, phase, verdict = 'PASS') {
   switch (stage) {
     case 'literature': return literature

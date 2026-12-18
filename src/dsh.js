@@ -77,6 +77,25 @@ export function apply(ctx) {
           const background = job ? ` Background run: ${job.outcome?.text ?? 'running'}.` : ''
           return success(`Stage: ${state.stage}. Accepted artifacts: ${state.history.length}. Last failure: ${lastFailure?.action ?? 'none'}.${background}`)
         }
+        case 'literature': {
+          if (!agent.model.current()) return failure('Select a model in DSH before starting a literature review.')
+          const { stop, literatureReview } = await runResearch(workspace, {
+            signal,
+            literatureQuestion: text,
+            produce: (context, phase) => child(ctx, agent, 'literature', 'autosci-literature',
+              instructions.literature, schemas.literature, context, phase),
+            review: (context, phase) => child(ctx, agent, 'trust-guard', 'autosci-literature',
+              guardInstructions, guardSchema, context, phase),
+          })
+          if (!literatureReview) return failure(stopMessages[stop])
+          const { artifact, guard, question } = literatureReview
+          const sources = artifact.papers.map((paper, index) =>
+            `${index + 1}. ${paper.title}\n${paper.url}\n${paper.findings}`)
+          return success([`Literature review: ${question}`, ...sources,
+            [`Trust Guard: ${guard.verdict}`, ...guard.findings].join('\n'),
+            'Saved to .autosci/vault/active_memory.json under literatureReviews.',
+          ].join('\n\n'))
+        }
         case 'stop': {
           const job = jobs.get(workspace)
           if (!job || job.outcome) return failure('No AutoSci background run is active.')
@@ -222,7 +241,7 @@ export function apply(ctx) {
           return ['done', 'step_budget', 'cancelled'].includes(stop) ? success(message) : failure(message)
         }
         default:
-          return success('Use /autosci init <question>, run [--dag], sync, status, feedback <comments>, dream, forge [stage], morph [stage], inspect <id>, apply <id>, rollback, monitor or history.')
+          return success('Use /autosci init <question>, literature [question], run [--dag] [--background], status, stop, sync, feedback <comments>, dream, forge [stage], morph [stage], inspect <id>, apply <id>, rollback, monitor or history.')
       }
     } catch (error) {
       if (error instanceof SyntaxError) return failure('Active Memory could not be parsed.')
@@ -233,7 +252,7 @@ export function apply(ctx) {
   ctx.commands.register({
     name: 'autosci',
     description: 'Initialize, run or inspect an AutoSci research project',
-    input: { hint: 'init | run [--dag] [--background] | status | stop | sync | feedback | dream | forge | morph | inspect | apply | rollback | monitor | history' },
+    input: { hint: 'init | literature [question] | run [--dag] [--background] | status | stop | sync | feedback | dream | forge | morph | inspect | apply | rollback | monitor | history' },
     recordInput: false,
     handler: invocation => handle(invocation),
   })

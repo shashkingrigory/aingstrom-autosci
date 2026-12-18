@@ -8,11 +8,13 @@ The Web profile of DeepSeek Harness `0.2.2-rc.5` is the reference runtime. Local
 
 ```powershell
 npm pack
-dsh plugin --profile web add file:./aingstrom-autosci-0.3.0.tgz
+dsh plugin --profile web add file:./aingstrom-autosci-0.3.1.tgz
 dsh web
 ```
 
 For a different DSH profile use its name in the install command and launch that profile. The bundle declares its own `cordis.patch.yml`.
+
+To update DSH Desktop, build the new tarball with `npm pack`, run `dsh plugin --profile desktop add file:./aingstrom-autosci-0.3.1.tgz`, then fully exit and reopen Desktop. Your workspace data stays in its project folder.
 
 ## OpenRouter
 
@@ -39,6 +41,16 @@ Use `/autosci stop` to stop the background run. To resume, run `/autosci run --b
 Submit human review comments with `/autosci feedback <comments>` and run again. Without supplied comments, Rebuttal performs a simulated review.
 
 Literature agents use DSH web tools. If the profile exposes HTTP fetch without a search provider, the prompts direct them to the public Crossref endpoint. Experiments use DSH's normal filesystem and shell tools in a fresh attempt directory. Use a profile with sandboxing enabled and keep its approval rules in force. A run pauses if model/tool execution, validation, or the step budget prevents completion.
+
+## Literature review only
+
+In an initialized workspace, run `/autosci literature` to review the project question or pass a different question for this review:
+
+```text
+/autosci literature What do published benchmarks report about BM25 and Reciprocal Rank Fusion?
+```
+
+AutoSci returns the sources, links, findings and independent Trust Guard verdict in Chat. It stores accepted reviews under `literatureReviews` in `.autosci/vault/active_memory.json`. Blocked candidates go into quarantine. The command leaves the project question and the current SciFlow stage in place.
 
 ## Stage 1
 

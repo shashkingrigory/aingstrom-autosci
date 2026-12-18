@@ -135,8 +135,13 @@ function advance(state, stage, artifact, guard) {
   if (next === 'done') log(state, 'trace', 'pipeline_completed')
 }
 
-export async function runResearch(directory, { produce, review, enrich, onCheckpoint, reportEvolution, signal, maxSteps = 12 }) {
+export async function runResearch(directory, { produce, review, enrich, onCheckpoint, reportEvolution, signal, maxSteps = 12, literatureQuestion }) {
   if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 50) throw new Error('Invalid step budget')
+  if (literatureQuestion !== undefined &&
+      (typeof literatureQuestion !== 'string' || literatureQuestion.length > 4000 || hasSecret(literatureQuestion))) {
+    throw new Error('Provide a research question of 1–4000 characters without credentials')
+  }
+  const literatureOnly = literatureQuestion !== undefined
   const location = await project(directory)
   return locked(location, async () => {
     const state = await load(location.file)
@@ -151,10 +156,14 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
     }
     await onCheckpoint?.(state)
     const blockedAttempts = new Map()
-    let retry = state.quarantine.findLast(entry => entry.stage === state.stage)?.findings
-    for (let step = 0; step < maxSteps && state.stage !== 'done'; step++) {
+    const stageContext = literatureOnly
+      ? { ...state, stage: 'literature', problem: literatureQuestion.trim() || state.problem }
+      : state
+    const scope = literatureOnly ? { scope: 'literature_review', stage: 'literature' } : {}
+    let retry = literatureOnly ? undefined : state.quarantine.findLast(entry => !entry.scope && entry.stage === state.stage)?.findings
+    for (let step = 0; step < maxSteps && (literatureOnly || state.stage !== 'done'); step++) {
       if (signal?.aborted) return finish('cancelled')
-      const stage = state.stage
+      const stage = stageContext.stage
       const phase = {
         workspace: location.workspace,
         signal,
@@ -163,9 +172,10 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
           await save(location, state)
         },
       }
-      log(state, 'trace', 'stage_started')
+      log(state, 'trace', 'stage_started', scope)
       let artifact
       let validArtifact = false
+      let literatureReview
       let gate = 'execution'
       try {
         if (stage === 'experiment') {
@@ -177,7 +187,7 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
           phase.experimentPrefix = `.autosci/experiments/${id}/`
           await mkdir(phase.experimentDir, { mode: 0o700 })
         }
-        const context = reviewContext(state, undefined, undefined, retry)
+        const context = reviewContext(stageContext, undefined, undefined, retry)
         const enrichment = await enrich?.(context, { projectId: state.projectId, signal })
         artifact = structuredClone(await produce({ ...context, ...enrichment }, phase))
         signal?.throwIfAborted()
@@ -185,34 +195,42 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
         const evidence = await verifyForm(stage, artifact, state, phase)
         validArtifact = true
         gate = 'content'
-        const guard = await review({ ...reviewContext(state, artifact, evidence), ...enrichment }, phase)
+        const guard = await review({ ...reviewContext(stageContext, artifact, evidence), ...enrichment }, phase)
         signal?.throwIfAborted()
         validate(guardSchema, guard, 'guard review')
         if (guard.verdict !== 'Pass' && !guard.findings.length) throw new Error('Guard findings are required')
         if (guard.verdict === 'Block') {
           retry = guard.findings
-          state.quarantine.push({ stage, artifact, findings: retry })
-          log(state, 'failure', 'content_blocked')
+          state.quarantine.push({ stage, artifact, findings: retry, ...scope })
+          log(state, 'failure', 'content_blocked', scope)
           const attempts = (blockedAttempts.get(stage) ?? 0) + 1
           blockedAttempts.set(stage, attempts)
           await save(location, state)
           if (attempts === 2) return finish('content_blocked')
           continue
         }
-        advance(state, stage, artifact, guard)
+        if (literatureOnly) {
+          literatureReview = { question: stageContext.problem, artifact, guard, time: new Date().toISOString() }
+          state.literatureReviews ??= []
+          state.literatureReviews.push(literatureReview)
+          log(state, 'trace', 'literature_review_accepted', { ...scope, verdict: guard.verdict })
+        } else {
+          advance(state, stage, artifact, guard)
+        }
       } catch (error) {
         if (signal?.aborted) gate = 'cancelled'
-        if (gate === 'content' && validArtifact) state.quarantine.push({ stage, artifact, findings: [] })
+        if (gate === 'content' && validArtifact) state.quarantine.push({ stage, artifact, findings: [], ...scope })
         const detail = gate === 'form' && error instanceof Error && !error.code &&
           /^(Invalid (artifact|paper ID|source URL)|Missing artifact|Literature requires|Paper entities need|Citations must refer|Evidence must be inside|Evidence path must be|Evidence file is invalid|Invalid experiment evidence|Reported metrics do not match|Only a review without blockers)/.test(error.message)
           ? error.message : undefined
-        log(state, 'failure', gate, detail ? { detail } : {})
+        log(state, 'failure', gate, { ...scope, ...(detail ? { detail } : {}) })
         await save(location, state)
         return finish(gate)
       }
       retry = undefined
       blockedAttempts.delete(stage)
       await save(location, state)
+      if (literatureReview) return { state, stop: 'done', literatureReview }
       await onCheckpoint?.(state)
     }
     return finish(state.stage === 'done' ? 'done' : 'step_budget')
