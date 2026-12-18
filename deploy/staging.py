@@ -34,7 +34,13 @@ def verify_literature():
                 result = session.run("Call autosci_staging_literature exactly once, then stop.")
                 print(f"DSH turn finished: {result.finish_reason}")
             state = json.loads((Path(workspace) / ".autosci/vault/active_memory.json").read_text(encoding="utf-8"))
-            review = state["literatureReviews"][-1]
+            reviews = state.get("literatureReviews", [])
+            if not reviews:
+                failures = [event for event in state["events"] if event["type"] == "failure"]
+                print(json.dumps({"check": "autosci_literature", "failures": failures,
+                                  "review_findings": [item["findings"] for item in state["quarantine"]]}))
+                raise RuntimeError("SciMem contains no accepted literature review")
+            review = reviews[-1]
             verdict = review["guard"]["verdict"]
             sources = [paper["url"] for paper in review["artifact"]["papers"]]
             if verdict not in {"Pass", "Warn"} or len(sources) < 3 or not all(url.startswith("https://") for url in sources):
@@ -64,3 +70,4 @@ if __name__ == "__main__":
     with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler) as server:
         Thread(target=verify_literature, daemon=True).start()
         server.serve_forever()
+
