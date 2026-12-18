@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca
     && npm install --global pnpm@10.32.1
 ENV PATH="/opt/dsh-venv/bin:${PATH}" DSH_HOME="/home/node/.dsh" PYTHONUNBUFFERED=1
 RUN python3 -m venv /opt/dsh-venv \
-    && pip install --no-cache-dir deepseek-harness-sdk==0.3.0rc2
+    && pip install --no-cache-dir deepseek-harness-sdk==0.3.0rc2 'psycopg[binary]==3.2.13'
 WORKDIR /app
 COPY --chown=node:node package.json README.md LICENSE cordis.patch.yml ./
 COPY --chown=node:node src ./src

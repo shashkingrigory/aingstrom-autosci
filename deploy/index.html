@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aingstrom · Обзор литературы</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f4f4ee;color:#192725;font:15px system-ui,sans-serif}
+header{background:#16322e;color:#eef6eb;padding:22px max(24px,calc((100vw - 1200px)/2));font-weight:750;font-size:23px}
+main{display:grid;grid-template-columns:280px 1fr;gap:32px;max-width:1250px;margin:auto;padding:28px 24px}
+aside,section{min-width:0} aside{border-right:1px solid #cdd7cd;padding-right:24px}
+h1,h2,p{margin:0 0 12px} h1{font-size:clamp(24px,4vw,36px)} h2{font-size:16px;margin-top:18px}
+select,input,textarea,button{font:inherit;width:100%;padding:10px;border:1px solid #aebfb4;border-radius:8px;background:#fff;color:inherit}
+button{cursor:pointer;background:#23584c;color:#fff;border-color:#23584c;font-weight:650} button:disabled{opacity:.55;cursor:default}
+label{display:block;margin:10px 0 4px} form{display:grid;gap:8px;margin-bottom:16px} textarea{min-height:110px;resize:vertical}
+article{background:#fff;border:1px solid #d5ded3;border-radius:12px;padding:17px;margin:12px 0;overflow-wrap:anywhere}
+article h3{margin:0 0 8px}article p{white-space:pre-wrap} a{color:#176653} small{color:#4b6a60} li{margin-bottom:13px}
+#notice{color:#8e2c32;min-height:20px} .paper-title{font-weight:650} .empty{color:#4b6a60}
+@media(max-width:720px){main{grid-template-columns:1fr;gap:16px}aside{border-right:0;border-bottom:1px solid #cdd7cd;padding-right:0}}
+</style>
+<header>Aingstrom</header>
+<main>
+<aside aria-label="Проекты и чаты">
+<label for="projects">Проект</label><select id="projects"></select>
+<form id="project-form"><input name="title" maxlength="120" placeholder="Название проекта" aria-label="Название проекта" required><button>Создать проект</button></form>
+<label for="chats">Чат</label><select id="chats"></select>
+<form id="chat-form"><input name="title" maxlength="120" placeholder="Название чата" aria-label="Название чата" required><button>Создать чат</button></form>
+</aside>
+<section>
+<h1>Обзор литературы</h1>
+<p id="notice" role="status"></p>
+<form id="question-form"><label for="question">Исследовательский вопрос</label><textarea id="question" name="question" maxlength="4000" required placeholder="Например, в каких условиях гибридный RRF улучшает Recall@5?"></textarea><button>Найти литературу</button></form>
+<div id="runs" aria-label="История запусков"></div>
+</section>
+</main>
+<script>
+const byId=id=>document.getElementById(id);
+const projects=byId('projects'),chats=byId('chats'),runs=byId('runs');
+let catalog={projects:[],chats:[]};
+let lastRuns;
+const labels={queued:'В очереди',running:'Идёт поиск и проверка',completed:'Обзор готов',failed:'Обзор не принят'};
+async function api(path, body){
+  const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!res.ok) throw new Error('Запрос завершился ошибкой ('+res.status+').');
+  return res.json();
+}
+function element(parent,tag,text){
+  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+function options(select,items,id){
+  select.replaceChildren();
+  if(!items.length)element(select,'option','—');
+  for(const item of items){const option=element(select,'option',item.title);option.value=item.id;}
+  if(items.some(item=>item.id===id))select.value=id;
+}
+function selected(select){return select.value==='—'?'':select.value;}
+function chooseChats(chat){
+  options(chats,catalog.chats.filter(item=>item.project_id===selected(projects)),chat);
+  byId('chat-form').querySelector('button').disabled=!selected(projects);
+  byId('question-form').querySelector('button').disabled=!selected(chats);
+  lastRuns=undefined;
+}
+async function refresh(project,chat){
+  catalog=await api('/api/workspace');
+  options(projects,catalog.projects,project);chooseChats(chat);await history();
+}
+async function history(){
+  const chat=selected(chats);
+  const items=chat?(await api('/api/chats/'+chat+'/runs')).runs:[];
+  if(chat!==selected(chats))return;
+  const signature=JSON.stringify(items);
+  if(lastRuns===signature)return;
+  lastRuns=signature;
+  runs.replaceChildren();
+  if(!items.length){element(runs,'p',chat?'В этом чате пока нет обзоров.':'Создайте проект и чат, чтобы начать поиск.').className='empty';return;}
+  for(const run of items){
+    const card=element(runs,'article','');
+    element(card,'h3',run.question);
+    element(card,'small',labels[run.status]+(run.review?' · Trust Guard '+run.review.guard.verdict:''));
+    if(!run.review)continue;
+    const list=element(card,'ol','');
+    for(const paper of run.review.artifact.papers){
+      const item=element(list,'li','');
+      element(item,'p',paper.title).className='paper-title';
+      const url=new URL(paper.url);
+      if(url.protocol==='https:'){
+        const link=element(item,'a',paper.url);
+        link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+      }
+      element(item,'p',paper.findings);
+    }
+    if(run.review.guard.findings.length){
+      const detail=element(card,'details','');
+      element(detail,'summary','Замечания Trust Guard');
+      for(const finding of run.review.guard.findings)element(detail,'p',finding);
+    }
+  }
+}
+function safe(promise){promise.catch(error=>{byId('notice').textContent=error.message;});}
+function bind(id,action){
+  byId(id).addEventListener('submit',event=>{
+    event.preventDefault();
+    const form=event.currentTarget,button=form.querySelector('button');
+    if(button.disabled)return;
+    button.disabled=true;byId('notice').textContent='';
+    safe(action(Object.fromEntries(new FormData(form))).then(()=>form.reset()).finally(()=>{
+      button.disabled=(id==='chat-form'&&!selected(projects))||(id==='question-form'&&!selected(chats));
+    }));
+  });
+}
+projects.addEventListener('change',()=>{chooseChats();safe(history());});
+chats.addEventListener('change',()=>{byId('question-form').querySelector('button').disabled=!selected(chats);safe(history());});
+bind('project-form',async values=>{const record=await api('/api/projects',values);await refresh(record.id);});
+bind('chat-form',async values=>{const id=selected(projects);const record=await api('/api/chats',{...values,project_id:id});await refresh(id,record.id);});
+bind('question-form',async values=>{await api('/api/runs',{...values,chat_id:selected(chats)});await history();});
+for(const id of ['chat-form','question-form'])byId(id).querySelector('button').disabled=true;
+safe(refresh());setInterval(()=>safe(history()),3000);
+</script>
+</html>
