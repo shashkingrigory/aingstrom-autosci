@@ -3,6 +3,3 @@
     providers:
       openrouter:
         apiKeyEnv: OPENROUTER_API_KEY
-- insert:
-    - id: autosci-staging-literature
-      name: aingstrom-autosci/staging-literature-tool

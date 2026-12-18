@@ -1,6 +1,9 @@
 - insert:
     - id: autosci
       name: aingstrom-autosci
+    - id: autosci-staging-literature
+      name: aingstrom-autosci/staging-literature-tool
+      disabled: !!js process.env.RAILWAY_ENVIRONMENT_NAME !== 'staging'
     - id: preset-autosci
       name: '@deepseek-ai/dsh-agent-preset'
       config:
