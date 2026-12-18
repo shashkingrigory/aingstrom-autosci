@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -67,6 +68,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    runtime_log = logging.getLogger("deepseek_harness.runtime")
+    handler = logging.StreamHandler()
+    handler.addFilter(lambda record: "stderr: AutoSci " in record.getMessage())
+    runtime_log.addHandler(handler)
+    runtime_log.setLevel(logging.INFO)
     with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler) as server:
         Thread(target=verify_literature, daemon=True).start()
         server.serve_forever()
