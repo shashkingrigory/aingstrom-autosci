@@ -20,12 +20,23 @@ In DSH **Settings → Models**, configure OpenRouter and select a model that sup
 
 The repository and bundle contain no credentials. AutoSci does not read provider keys. Keep research data in a separate project directory. AutoSci state and experiments stay under `.autosci/`; add that directory to Git ignore rules if the research workspace is itself a Git repository.
 
-## Start a project
+## First run in DSH Desktop
 
-1. Open an empty research directory in DSH and select **AutoSci** in the preset picker.
-2. Run `/autosci init Compare BM25 and reciprocal rank fusion on a small synthetic retrieval benchmark.`
-3. Run `/autosci run`. Use `/autosci status` to see the persisted stage, and rerun `/autosci run` to resume.
-4. If you have comments from a human reviewer, submit them with `/autosci feedback <comments>` and run again. Without supplied comments, Rebuttal performs a simulated review.
+1. Create a dedicated, writable local folder for the experiment. On Windows, one example is `%LOCALAPPDATA%\AutoSci\bm25-rrf`. Choose a folder outside the plugin checkout and OneDrive. If a synced folder fails with a Windows sandbox access error, start with a local folder.
+2. In DSH Desktop, use **Workspaces → Add workspace** and select that folder. Open a session in it, choose the **AutoSci** preset and **Workspace Write**, then select a tool-capable OpenRouter model. DeepSeek V4.1 Flash was used for the BM25/RRF test.
+3. Submit each line below as a separate command in the DSH chat. Run `init` once per folder.
+
+```text
+/autosci init Compare BM25 and reciprocal rank fusion on a small synthetic retrieval benchmark. Measure Recall@5 and report limitations.
+/autosci run --background
+/autosci status
+```
+
+`run --background` replies with `Background run started` in **Chat**. Keep DSH open while it runs. Submit `/autosci status` again to see the latest saved stage, accepted artifact count, last failure and background outcome. `done` means Rebuttal cleared the manuscript. A request for revision sends SciFlow back to an earlier stage.
+
+Use `/autosci stop` to stop the background run. To resume, run `/autosci run --background` again in the same workspace. AutoSci resumes from its saved stage. Combine `--background` with `--dag` to enable SciDAG.
+
+Submit human review comments with `/autosci feedback <comments>` and run again. Without supplied comments, Rebuttal performs a simulated review.
 
 Literature agents use DSH web tools. If the profile exposes HTTP fetch without a search provider, the prompts direct them to the public Crossref endpoint. Experiments use DSH's normal filesystem and shell tools in a fresh attempt directory. Use a profile with sandboxing enabled and keep its approval rules in force. A run pauses if model/tool execution, validation, or the step budget prevents completion.
 

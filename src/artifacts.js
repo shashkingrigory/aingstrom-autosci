@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { readFile, realpath, stat } from 'node:fs/promises'
 
@@ -93,19 +94,25 @@ async function evidenceFile(workspace, experimentDir, name, maxBytes) {
 export async function verifyForm(stage, artifact, state, { workspace, experimentDir }) {
   validate(schemas[stage], artifact)
   if (stage === 'literature') {
+    for (const paper of artifact.papers) {
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(paper.id)) {
+        const doi = /^(?:doi:)?10\.\d{4,9}\/\S+$/i.test(paper.id)
+        const key = doi ? paper.id.replace(/^doi:/i, '').toLowerCase() : paper.url
+        paper.id = (doi ? 'doi-' : 'paper-') + createHash('sha256').update(key).digest('hex').slice(0, 24)
+      }
+    }
     const ids = new Set(artifact.papers.map(paper => paper.id))
     if (ids.size < 3 || ids.size !== artifact.papers.length ||
         new Set(artifact.papers.map(paper => paper.url)).size !== ids.size) {
       throw new Error('Literature requires at least three distinct sources')
     }
     for (const paper of artifact.papers) {
-      if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(paper.id)) throw new Error('Invalid paper ID')
       const url = URL.parse(paper.url)
       if (url?.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid source URL')
-      for (const entity of paper.entities ?? []) {
-        if (entity.name.length > 240 || entity.quote.length > 500 || !paper.excerpt.includes(entity.quote)) {
-          throw new Error('Paper entities need an exact quote from the supplied excerpt')
-        }
+      if (paper.entities) {
+        paper.entities = paper.entities.filter(entity =>
+          entity.name.length <= 240 && entity.quote.length <= 500 && paper.excerpt.includes(entity.quote),
+        )
       }
     }
   }
@@ -119,9 +126,20 @@ export async function verifyForm(stage, artifact, state, { workspace, experiment
     const code = await evidenceFile(workspace, experimentDir, artifact.codePath, 128000)
     const raw = await evidenceFile(workspace, experimentDir, artifact.resultsPath, 32000)
     if (!code.trim() || hasSecret(code) || hasSecret(raw)) throw new Error('Invalid experiment evidence')
-    const results = JSON.parse(raw)
-    for (const name of ['baseline', 'metric', 'baselineValue', 'proposedValue']) {
+    let results
+    try { results = JSON.parse(raw) }
+    catch { throw new Error('Experiment results must be valid JSON') }
+    for (const name of ['baselineValue', 'proposedValue']) {
       if (results[name] !== artifact[name]) throw new Error('Reported metrics do not match the results file')
+    }
+    for (const name of ['baseline', 'metric']) {
+      validate({ type: 'string' }, results[name], `results.${name}`)
+      const description = artifact[name]
+      if (description !== results[name] &&
+          !(name === 'baseline' && description.startsWith(results[name] + ' '))) {
+        throw new Error('Reported metrics do not match the results file')
+      }
+      artifact[name] = results[name]
     }
     return { code, results: Object.fromEntries(['baseline', 'metric', 'baselineValue', 'proposedValue']
       .map(name => [name, results[name]])) }

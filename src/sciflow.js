@@ -179,7 +179,7 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
         }
         const context = reviewContext(state, undefined, undefined, retry)
         const enrichment = await enrich?.(context, { projectId: state.projectId, signal })
-        artifact = await produce({ ...context, ...enrichment }, phase)
+        artifact = structuredClone(await produce({ ...context, ...enrichment }, phase))
         signal?.throwIfAborted()
         gate = 'form'
         const evidence = await verifyForm(stage, artifact, state, phase)
@@ -200,10 +200,13 @@ export async function runResearch(directory, { produce, review, enrich, onCheckp
           continue
         }
         advance(state, stage, artifact, guard)
-      } catch {
+      } catch (error) {
         if (signal?.aborted) gate = 'cancelled'
         if (gate === 'content' && validArtifact) state.quarantine.push({ stage, artifact, findings: [] })
-        log(state, 'failure', gate)
+        const detail = gate === 'form' && error instanceof Error && !error.code &&
+          /^(Invalid (artifact|paper ID|source URL)|Missing artifact|Literature requires|Paper entities need|Citations must refer|Evidence must be inside|Evidence path must be|Evidence file is invalid|Invalid experiment evidence|Reported metrics do not match|Only a review without blockers)/.test(error.message)
+          ? error.message : undefined
+        log(state, 'failure', gate, detail ? { detail } : {})
         await save(location, state)
         return finish(gate)
       }
