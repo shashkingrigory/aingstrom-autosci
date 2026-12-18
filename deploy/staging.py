@@ -217,4 +217,8 @@ if __name__ == "__main__":
     initialize_database()
     with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler) as server:
         Thread(target=work, daemon=True).start()
+        if os.getenv("AINGSTROM_PILOT_CHECK") == "1":
+            from pilot_check import verify
+
+            Thread(target=verify, daemon=True).start()
         server.serve_forever()
