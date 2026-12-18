@@ -1,0 +1,17 @@
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install --global pnpm@10.32.1
+ENV PATH="/opt/dsh-venv/bin:${PATH}" DSH_HOME="/home/node/.dsh" PYTHONUNBUFFERED=1
+RUN python3 -m venv /opt/dsh-venv \
+    && pip install --no-cache-dir deepseek-harness-sdk==0.3.0rc2
+WORKDIR /app
+COPY --chown=node:node package.json README.md LICENSE cordis.patch.yml ./
+COPY --chown=node:node src ./src
+COPY --chown=node:node dags ./dags
+COPY --chown=node:node deploy ./deploy
+USER node
+RUN dsh --profile sdk --dump-default-config >/dev/null \
+    && npm pack --silent \
+    && dsh plugin --profile sdk add "file:/app/$(node -p 'require("./package.json").name + "-" + require("./package.json").version').tgz"
+CMD ["python", "deploy/staging.py"]
