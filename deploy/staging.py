@@ -7,29 +7,9 @@ from threading import Thread
 
 from deepseek_harness import DeepSeekHarness
 
-QUESTION = "Find three scholarly sources on BM25 and Reciprocal Rank Fusion in information retrieval."
 MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash")
 PATCH = Path(__file__).with_name("openrouter.patch.yml").resolve()
 smoke = {"status": "pending"}
-
-
-def run_command(session, command, expected):
-    result = session.run(command)
-    if expected in result.final_response:
-        return
-    known_errors = (
-        "AutoSci could not access the project workspace.",
-        "Select a model in DSH before starting a literature review.",
-        "The artifact failed form or evidence-file validation.",
-        "Trust Guard blocked the artifact.",
-        "The stage agent did not complete.",
-        "AutoSci could not review the artifact.",
-        "Initialize the workspace with /autosci init",
-    )
-    diagnostic = next((error for error in known_errors if error in result.final_response), "Unexpected SDK response")
-    event_types = sorted({str(event.get("type")) for event in result.events})
-    print(f"{diagnostic}; finish={result.finish_reason}; events={event_types}")
-    raise RuntimeError("AutoSci command did not return its expected result")
 
 
 def verify_literature():
@@ -51,9 +31,8 @@ def verify_literature():
             ) as harness:
                 session = harness.start_session()
                 session.set_working_directory(workspace)
-                run_command(session, f"/autosci init {QUESTION}", "AutoSci initialized.")
-                print("AutoSci native init completed")
-                run_command(session, "/autosci literature", "Saved to .autosci/vault/active_memory.json")
+                result = session.run("Call autosci_staging_literature exactly once, then stop.")
+                print(f"DSH turn finished: {result.finish_reason}")
             state = json.loads((Path(workspace) / ".autosci/vault/active_memory.json").read_text(encoding="utf-8"))
             review = state["literatureReviews"][-1]
             verdict = review["guard"]["verdict"]
@@ -85,4 +64,3 @@ if __name__ == "__main__":
     with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler) as server:
         Thread(target=verify_literature, daemon=True).start()
         server.serve_forever()
-

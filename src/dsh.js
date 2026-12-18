@@ -59,6 +59,37 @@ async function child(ctx, parent, role, preset, instruction, schema, context, ph
   }
 }
 
+export async function runLiteratureCommand(ctx, agent, workspace, text, signal) {
+  if (!agent.model.current()) return failure('Select a model in DSH before starting a literature review.')
+  const { state, stop, literatureReview } = await runResearch(workspace, {
+    signal,
+    literatureQuestion: text,
+    produce: (context, phase) => child(ctx, agent, 'literature', 'autosci-literature',
+      instructions.literature, schemas.literature, context, phase),
+    review: (context, phase) => child(ctx, agent, 'trust-guard', 'autosci-literature',
+      guardInstructions, guardSchema, context, phase),
+  })
+  if (!literatureReview) return failure(stopMessages[stop])
+  const { artifact, guard, question } = literatureReview
+  const sources = artifact.papers.map((paper, index) =>
+    `${index + 1}. ${paper.title}\n${paper.url}\n${paper.findings}`)
+  let graphStatus
+  try {
+    const knowledge = await knowledgeClient(workspace)
+    if (knowledge) {
+      await knowledge.sync(state, signal)
+      graphStatus = 'Sources synchronized with the knowledge graph.'
+    }
+  } catch {
+    graphStatus = 'Knowledge graph sync pending. Use /autosci sync to retry.'
+  }
+  return success([`Literature review: ${question}`, ...sources,
+    [`Trust Guard: ${guard.verdict}`, ...guard.findings].join('\n'),
+    'Saved to .autosci/vault/active_memory.json under literatureReviews.',
+    graphStatus,
+  ].filter(Boolean).join('\n\n'))
+}
+
 export function apply(ctx) {
   const jobs = new Map()
   async function handle({ agent, rawInput, signal }, jobWorkspace) {
@@ -77,25 +108,8 @@ export function apply(ctx) {
           const background = job ? ` Background run: ${job.outcome?.text ?? 'running'}.` : ''
           return success(`Stage: ${state.stage}. Accepted artifacts: ${state.history.length}. Last failure: ${lastFailure?.action ?? 'none'}.${background}`)
         }
-        case 'literature': {
-          if (!agent.model.current()) return failure('Select a model in DSH before starting a literature review.')
-          const { stop, literatureReview } = await runResearch(workspace, {
-            signal,
-            literatureQuestion: text,
-            produce: (context, phase) => child(ctx, agent, 'literature', 'autosci-literature',
-              instructions.literature, schemas.literature, context, phase),
-            review: (context, phase) => child(ctx, agent, 'trust-guard', 'autosci-literature',
-              guardInstructions, guardSchema, context, phase),
-          })
-          if (!literatureReview) return failure(stopMessages[stop])
-          const { artifact, guard, question } = literatureReview
-          const sources = artifact.papers.map((paper, index) =>
-            `${index + 1}. ${paper.title}\n${paper.url}\n${paper.findings}`)
-          return success([`Literature review: ${question}`, ...sources,
-            [`Trust Guard: ${guard.verdict}`, ...guard.findings].join('\n'),
-            'Saved to .autosci/vault/active_memory.json under literatureReviews.',
-          ].join('\n\n'))
-        }
+        case 'literature':
+          return await runLiteratureCommand(ctx, agent, workspace, text, signal)
         case 'stop': {
           const job = jobs.get(workspace)
           if (!job || job.outcome) return failure('No AutoSci background run is active.')

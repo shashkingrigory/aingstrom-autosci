@@ -15,4 +15,3 @@ RUN dsh --profile sdk --dump-default-config >/dev/null \
     && npm pack --pack-destination /tmp \
     && dsh plugin --profile sdk add "file:/tmp/$(node -p 'require("./package.json").name + "-" + require("./package.json").version').tgz"
 CMD ["python", "deploy/staging.py"]
-
