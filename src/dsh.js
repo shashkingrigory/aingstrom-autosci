@@ -30,6 +30,12 @@ const stopMessages = {
 
 async function child(ctx, parent, role, preset, instruction, schema, context, phase) {
   const signal = AbortSignal.any([phase.signal, AbortSignal.timeout(10 * 60 * 1000)])
+  const traceFailure = error => {
+    if (process.env.RAILWAY_ENVIRONMENT_NAME !== 'staging') return
+    let message = String(error?.message ?? error)
+    if (process.env.OPENROUTER_API_KEY) message = message.replaceAll(process.env.OPENROUTER_API_KEY, '[redacted]')
+    console.error(`AutoSci ${role}: ${message.slice(0, 360)}`)
+  }
   const activation = await ctx.subagents.startActivation({
     provider: 'spawn',
     parent,
@@ -42,6 +48,9 @@ async function child(ctx, parent, role, preset, instruction, schema, context, ph
     delivery: 'caller',
     outputSchema: schema,
     prompt: [{ type: 'text', text: childPrompt(instruction, context, role === 'experiment' ? phase : {}) }],
+  }).catch(error => {
+    traceFailure(error)
+    throw error
   })
   const cancel = () => { void activation.dispose().catch(() => {}) }
   signal.addEventListener('abort', cancel, { once: true })
@@ -50,6 +59,7 @@ async function child(ctx, parent, role, preset, instruction, schema, context, ph
     const result = await activation.result
     signal.throwIfAborted()
     if (result.stopReason !== 'completed' || result.structured === undefined) {
+      traceFailure(result.diagnostics?.map(item => item.message ?? item).join('; ') || `stop=${result.stopReason}, structured=${result.structured !== undefined}`)
       throw new Error('AutoSci child did not submit a complete artifact')
     }
     return result.structured
@@ -271,3 +281,4 @@ export function apply(ctx) {
     handler: invocation => handle(invocation),
   })
 }
+
