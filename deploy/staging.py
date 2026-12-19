@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from time import sleep
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import urlopen
 from uuid import UUID, uuid4
 
 import psycopg
@@ -27,17 +28,20 @@ BRAND_ASSETS = {
 }
 MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash")
 WORKER_LOCK = 16448191
+BENCHMARK_RUN = os.getenv("AINGSTROM_EXPERIMENT_RUN", "")
+BENCHMARK_URL = "http://autosci-experiment.railway.internal:8080/bm25-rrf"
 
 
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, connect_timeout=5)
 
 
-def research(question, kind, evidence=(), checkpoint=None):
+def research(question, kind, evidence=(), checkpoint=None, benchmark=None):
     with TemporaryDirectory(prefix="aingstrom-") as directory:
         workspace = Path(directory)
         (workspace / "request.json").write_text(
-            json.dumps({"question": question, "kind": kind, "evidence": evidence, "resume": checkpoint is not None}),
+            json.dumps({"question": question, "kind": kind, "evidence": evidence, "resume": checkpoint is not None,
+                        "stage": checkpoint["stage"] if checkpoint else "literature", "benchmark": benchmark}),
             encoding="utf-8",
         )
         memory = workspace / ".autosci/vault/active_memory.json"
@@ -72,6 +76,34 @@ def research(question, kind, evidence=(), checkpoint=None):
         return review
 
 
+def continue_benchmark(db, run):
+    checkpoint = run["review"]
+    benchmark = run["benchmark"]
+    for _ in range(7):
+        stage = checkpoint["stage"]
+        if stage == "done":
+            return checkpoint
+        if stage not in ("experiment", "writing", "rebuttal"):
+            raise RuntimeError(f"SciFlow requested revision at {stage}")
+        if stage == "experiment" and benchmark is None:
+            with urlopen(BENCHMARK_URL, timeout=100) as response:
+                benchmark = json.loads(response.read(120000))
+            db.execute("UPDATE runs SET benchmark=%s WHERE id=%s", (Jsonb(benchmark), run["id"]))
+            db.commit()
+        checkpoint = research(run["question"], "flow", checkpoint=checkpoint, benchmark=benchmark)
+        db.execute("UPDATE runs SET review=%s, updated_at=now() WHERE id=%s", (Jsonb(checkpoint), run["id"]))
+        db.commit()
+        if checkpoint["stage"] == stage:
+            blocked = [event for event in checkpoint["events"] if event["type"] == "failure" and event["stage"] == stage]
+            if len(blocked) >= 2:
+                raise RuntimeError(f"SciFlow stopped at {stage}")
+        if stage == "rebuttal" and checkpoint["stage"] == "experiment":
+            raise RuntimeError("SciFlow requested a revised experiment")
+    if checkpoint["stage"] == "done":
+        return checkpoint
+    raise RuntimeError("SciFlow reached the continuation step budget")
+
+
 def work(library):
     while True:
         try:
@@ -90,7 +122,7 @@ def work(library):
                         UPDATE runs SET status = 'running', attempts = attempts + 1, updated_at = now()
                         WHERE id = (SELECT id FROM runs WHERE status = 'queued'
                                     ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-                        RETURNING id, chat_id, question, kind, review
+                        RETURNING id, chat_id, question, kind, review, benchmark
                     """).fetchone()
                     db.commit()
                     if not run:
@@ -107,6 +139,8 @@ def work(library):
                                 for hit in matches if hit["sources"] and hit["text"]
                             ]
                             review = research(question, kind, evidence) if evidence else {"claims": []}
+                        elif kind == "flow" and str(run["id"]) == BENCHMARK_RUN and run["review"]:
+                            review = continue_benchmark(db, run)
                         elif kind == "flow":
                             review = run["review"]
                             for expected in ("ideation", "experiment"):
@@ -123,7 +157,7 @@ def work(library):
                         else:
                             review = research(question, kind)
                     except Exception as error:
-                        message = str(error) if isinstance(error, RuntimeError) and str(error).startswith("review not accepted") else type(error).__name__
+                        message = str(error) if isinstance(error, RuntimeError) and str(error).startswith(("review not accepted", "SciFlow")) else type(error).__name__
                         print(f"Literature run {run['id']} failed: {message}", flush=True)
                         db.execute("UPDATE runs SET status='failed', error=%s, updated_at=now() WHERE id=%s", (message, run["id"]))
                     else:
@@ -197,6 +231,9 @@ class Handler(BaseHTTPRequestHandler):
                     SELECT id, question, status, review, error, kind FROM runs
                     WHERE chat_id=%s ORDER BY created_at, id
                 """, (chat_id,)).fetchall()
+            for row in rows:
+                row["can_resume"] = (str(row["id"]) == BENCHMARK_RUN and row["status"] in ("completed", "failed")
+                                     and (row["review"] or {}).get("stage") in ("experiment", "writing", "rebuttal"))
             self.respond(HTTPStatus.OK, {"runs": rows})
         elif path == "/api/library":
             params = parse_qs(url.query)
@@ -256,6 +293,17 @@ class Handler(BaseHTTPRequestHandler):
                     if not doi:
                         raise ValueError("Invalid DOI")
                     created = save_paper(db, project, run, doi)
+                elif path == "/api/runs/resume":
+                    record_id = UUID(text_field(payload, "run_id", 36))
+                    if str(record_id) != BENCHMARK_RUN:
+                        raise ValueError("This checkpoint is not configured for the experiment runner")
+                    resumed = db.execute("""
+                        UPDATE runs SET status='queued', attempts=0, error=NULL, updated_at=now()
+                        WHERE id=%s AND kind='flow' AND status IN ('completed','failed')
+                        AND review->>'stage' IN ('experiment','writing','rebuttal') RETURNING id
+                    """, (record_id,)).fetchone()
+                    if not resumed:
+                        raise ValueError("No resumable checkpoint")
                 else:
                     self.respond(HTTPStatus.NOT_FOUND, {"error": "Not found"})
                     return

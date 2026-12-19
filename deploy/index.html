@@ -125,16 +125,44 @@ async function history(){
     element(card,'h3',run.question);
     if(run.kind==='flow'){
       const flow=run.review;
-      const progress={literature:'Поиск литературы',ideation:'Формулировка гипотезы',experiment:'Контрольная точка перед экспериментом'};
-      element(card,'small','SciFlow · '+(run.status==='failed'?'Прогон остановлен':flow?progress[flow.stage]:labels[run.status]));
+      const progress={literature:'Поиск литературы',ideation:'Формулировка гипотезы',
+        experiment:run.status==='completed'?'Контрольная точка перед экспериментом':'Эксперимент',
+        writing:'Рукопись',rebuttal:'Рецензирование',done:'Все стадии пройдены'};
+      element(card,'small','SciFlow · '+(run.status==='failed'?'Прогон остановлен · '+(progress[flow?.stage]??''):flow?progress[flow.stage]:labels[run.status]));
+      if(run.can_resume){
+        const resume=element(card,'button','Продолжить SciFlow');
+        resume.className='save-paper';
+        resume.addEventListener('click',()=>{
+          resume.disabled=true;
+          safe(api('/api/runs/resume',{run_id:run.id}).then(history).catch(error=>{resume.disabled=false;throw error;}));
+        });
+      }
       for(const entry of flow?.history??[]){
-        element(card,'h4',(entry.stage==='literature'?'Literature':'Ideation')+' · Trust Guard '+entry.guard.verdict);
+        const stage=entry.stage[0].toUpperCase()+entry.stage.slice(1);
+        const result=element(card,'details','');
+        element(result,'summary',stage+' · Trust Guard '+entry.guard.verdict);
+        const artifact=entry.artifact;
         if(entry.stage==='literature'){
-          const papers=element(card,'ul','');
-          for(const paper of entry.artifact.papers)paperLink(element(papers,'li',paper.title+' '),paper.url);
-        }else{
-          element(card,'p',entry.artifact.hypothesis);
+          const papers=element(result,'ul','');
+          for(const paper of artifact.papers)paperLink(element(papers,'li',paper.title+' '),paper.url);
+        }else if(entry.stage==='ideation'){
+          element(result,'p',artifact.hypothesis);
+        }else if(entry.stage==='experiment'){
+          element(result,'p',artifact.metric+' · BM25 '+artifact.baselineValue+' · RRF '+artifact.proposedValue);
+          element(result,'p',artifact.methodology.split(' The paired rows')[0]);
+        }else if(entry.stage==='writing'){
+          element(result,'h4',artifact.title);
+          for(const section of ['abstract','introduction','method','results','conclusion'])element(result,'p',artifact[section]);
+        }else if(entry.stage==='rebuttal'){
+          element(result,'p',artifact.verdict);
+          element(result,'p',artifact.response);
+          for(const issue of artifact.issues)element(result,'p',issue.text);
         }
+      }
+      if(run.status==='failed'&&flow?.quarantine?.length){
+        const details=element(card,'details','');
+        element(details,'summary','Замечания Trust Guard');
+        for(const finding of flow.quarantine.at(-1).findings)element(details,'p',finding);
       }
       continue;
     }

@@ -29,6 +29,7 @@ CREATE INDEX IF NOT EXISTS runs_queued ON runs(created_at) WHERE status = 'queue
 
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'literature'
     CHECK (kind IN ('literature', 'library', 'flow'));
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS benchmark jsonb;
 
 CREATE TABLE IF NOT EXISTS library_papers (
     project_id uuid NOT NULL REFERENCES projects(id),
