@@ -28,7 +28,7 @@ const stopMessages = {
   execution: 'The stage agent did not complete. Check the child session, model route and tool settings.',
 }
 
-async function child(ctx, parent, role, preset, instruction, schema, context, phase) {
+export async function child(ctx, parent, role, preset, instruction, schema, context, phase) {
   const signal = AbortSignal.any([phase.signal, AbortSignal.timeout(10 * 60 * 1000)])
   const traceFailure = error => {
     if (process.env.RAILWAY_ENVIRONMENT_NAME !== 'staging') return

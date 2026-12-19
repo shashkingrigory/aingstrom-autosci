@@ -19,6 +19,12 @@ from psycopg.types.json import Jsonb
 from library import LibraryIndex, list_papers, normalize_doi, save_paper
 
 DEPLOY = Path(__file__).resolve().parent
+BRAND = DEPLOY.parent / "Aingstrom"
+BRAND_ASSETS = {
+    "/brand/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/brand/nunito-latin.woff2": ("nunito-latin-wght-normal.woff2", "font/woff2"),
+    "/brand/nunito-cyrillic.woff2": ("nunito-cyrillic-wght-normal.woff2", "font/woff2"),
+}
 MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-v4.1-flash")
 WORKER_LOCK = 16448191
 
@@ -27,10 +33,12 @@ def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, connect_timeout=5)
 
 
-def literature(question):
+def research(question, kind, evidence=()):
     with TemporaryDirectory(prefix="aingstrom-") as directory:
         workspace = Path(directory)
-        (workspace / "request.json").write_text(json.dumps({"question": question}), encoding="utf-8")
+        (workspace / "request.json").write_text(
+            json.dumps({"question": question, "kind": kind, "evidence": evidence}), encoding="utf-8"
+        )
         with DeepSeekHarness(
             dsh_home=os.environ["DSH_HOME"],
             cwd=directory,
@@ -42,6 +50,8 @@ def literature(question):
             session = harness.start_session()
             session.set_working_directory(directory)
             session.run("Call autosci_staging_literature exactly once, then stop.")
+        if kind == "library":
+            return json.loads((workspace / "answer.json").read_text(encoding="utf-8"))
         state = json.loads((workspace / ".autosci/vault/active_memory.json").read_text(encoding="utf-8"))
         reviews = state.get("literatureReviews", [])
         if not reviews:
@@ -54,7 +64,7 @@ def literature(question):
         return review
 
 
-def work():
+def work(library):
     while True:
         try:
             with connect() as db:
@@ -72,14 +82,25 @@ def work():
                         UPDATE runs SET status = 'running', attempts = attempts + 1, updated_at = now()
                         WHERE id = (SELECT id FROM runs WHERE status = 'queued'
                                     ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-                        RETURNING id, question
+                        RETURNING id, chat_id, question, kind
                     """).fetchone()
                     db.commit()
                     if not run:
                         sleep(2)
                         continue
                     try:
-                        review = literature(run["question"])
+                        question, kind = run["question"], run["kind"]
+                        if kind == "library":
+                            project = db.execute("SELECT project_id FROM chats WHERE id=%s", (run["chat_id"],)).fetchone()
+                            db.commit()
+                            matches = library.search(connect, project["project_id"], question[:2000])
+                            evidence = [
+                                {"id": hit["evidence_id"], "title": hit["title"], "text": hit["text"], "url": hit["sources"][0]}
+                                for hit in matches if hit["sources"]
+                            ]
+                            review = research(question, kind, evidence) if evidence else {"claims": []}
+                        else:
+                            review = research(question, kind)
                     except Exception as error:
                         message = str(error) if isinstance(error, RuntimeError) and str(error).startswith("review not accepted") else type(error).__name__
                         print(f"Literature run {run['id']} failed: {message}", flush=True)
@@ -136,6 +157,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/":
             self.respond(HTTPStatus.OK, (DEPLOY / "index.html").read_bytes(), content_type="text/html; charset=utf-8")
+        elif path in BRAND_ASSETS:
+            asset, media_type = BRAND_ASSETS[path]
+            self.respond(HTTPStatus.OK, (BRAND / asset).read_bytes(), content_type=media_type)
         elif path == "/api/workspace":
             with connect() as db:
                 projects = db.execute("SELECT id, title FROM projects ORDER BY created_at").fetchall()
@@ -149,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with connect() as db:
                 rows = db.execute("""
-                    SELECT id, question, status, review, error FROM runs
+                    SELECT id, question, status, review, error, kind FROM runs
                     WHERE chat_id=%s ORDER BY created_at, id
                 """, (chat_id,)).fetchall()
             self.respond(HTTPStatus.OK, {"runs": rows})
@@ -198,7 +222,11 @@ class Handler(BaseHTTPRequestHandler):
                 elif path == "/api/runs":
                     question = text_field(payload, "question", 4000)
                     chat_id = UUID(text_field(payload, "chat_id", 36))
-                    db.execute("INSERT INTO runs(id,chat_id,question) VALUES (%s,%s,%s)", (record_id, chat_id, question))
+                    kind = payload.get("kind", "literature")
+                    if kind not in ("literature", "library"):
+                        raise ValueError("Invalid run type")
+                    db.execute("INSERT INTO runs(id,chat_id,question,kind) VALUES (%s,%s,%s,%s)",
+                               (record_id, chat_id, question, kind))
                     print(f"Literature run queued: {record_id}", flush=True)
                 elif path == "/api/library":
                     project = UUID(text_field(payload, "project_id", 36))
@@ -247,7 +275,7 @@ if __name__ == "__main__":
     try:
         with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler) as server:
             server.library = library
-            Thread(target=work, daemon=True).start()
+            Thread(target=work, args=(library,), daemon=True).start()
             if os.getenv("AINGSTROM_PILOT_CHECK") == "1":
                 from pilot_check import verify
 

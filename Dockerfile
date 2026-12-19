@@ -13,6 +13,7 @@ COPY --chown=node:node package.json README.md LICENSE cordis.patch.yml ./
 COPY --chown=node:node src ./src
 COPY --chown=node:node dags ./dags
 COPY --chown=node:node deploy ./deploy
+COPY --chown=node:node Aingstrom ./Aingstrom
 USER node
 RUN dsh --profile sdk --dump-default-config >/dev/null \
     && npm pack --pack-destination /tmp \

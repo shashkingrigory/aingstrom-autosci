@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS runs_chat ON runs(chat_id, created_at);
 CREATE INDEX IF NOT EXISTS runs_queued ON runs(created_at) WHERE status = 'queued';
 
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'literature'
+    CHECK (kind IN ('literature', 'library', 'flow'));
+
 CREATE TABLE IF NOT EXISTS library_papers (
     project_id uuid NOT NULL REFERENCES projects(id),
     doi text NOT NULL,

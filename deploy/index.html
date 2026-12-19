@@ -4,23 +4,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aingstrom · Обзор литературы</title>
 <style>
-*{box-sizing:border-box} body{margin:0;background:#f4f4ee;color:#192725;font:15px system-ui,sans-serif}
-header{background:#16322e;color:#eef6eb;padding:22px max(24px,calc((100vw - 1200px)/2));font-weight:750;font-size:23px}
-main{display:grid;grid-template-columns:280px 1fr;gap:32px;max-width:1250px;margin:auto;padding:28px 24px}
-aside,section{min-width:0} aside{border-right:1px solid #cdd7cd;padding-right:24px}
-h1,h2,p{margin:0 0 12px} h1{font-size:clamp(24px,4vw,36px)} h2{font-size:16px;margin-top:18px}
-select,input,textarea,button{font:inherit;width:100%;padding:10px;border:1px solid #aebfb4;border-radius:8px;background:#fff;color:inherit}
-button{cursor:pointer;background:#23584c;color:#fff;border-color:#23584c;font-weight:650} button:disabled{opacity:.55;cursor:default}
-label{display:block;margin:10px 0 4px} form{display:grid;gap:8px;margin-bottom:16px} textarea{min-height:110px;resize:vertical}
-article{background:#fff;border:1px solid #d5ded3;border-radius:12px;padding:17px;margin:12px 0;overflow-wrap:anywhere}
-article h3{margin:0 0 8px}article p{white-space:pre-wrap} a{color:#176653} small{color:#4b6a60} li{margin-bottom:13px}
-#notice{color:#8e2c32;min-height:20px} .paper-title{font-weight:650} .empty{color:#4b6a60}
-.library{border:1px solid #cdd7cd;border-radius:12px;padding:14px;margin:16px 0}
-.library summary{cursor:pointer;font-weight:650}.library form{grid-template-columns:1fr auto;margin:12px 0}
-.save-paper{width:auto;padding:6px 10px;font-size:13px;margin:4px 0}
-@media(max-width:720px){main{grid-template-columns:1fr;gap:16px}aside{border-right:0;border-bottom:1px solid #cdd7cd;padding-right:0}}
+@font-face{font-family:Nunito;src:url('/brand/nunito-latin.woff2') format('woff2');font-weight:200 1000;font-display:swap;unicode-range:U+0000-03FF,U+2000-206F}
+@font-face{font-family:Nunito;src:url('/brand/nunito-cyrillic.woff2') format('woff2');font-weight:200 1000;font-display:swap;unicode-range:U+0400-052F}
+:root{--night:#041638;--coral:#FF503B;--sun:#FFC627;--mint:#77E1BB;--blue:#145BDA;--paper:#FFF6E3;--line:#d9dce2}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--night);font:500 16px/1.5 Nunito,system-ui,sans-serif}
+header{background:var(--night);color:var(--paper);padding:17px 24px}
+.brand{max-width:1220px;margin:auto;display:flex;align-items:center;gap:12px;font-size:26px;font-weight:900;letter-spacing:-.03em}.brand img{display:block}
+main{display:grid;grid-template-columns:270px minmax(0,1fr);gap:30px;max-width:1268px;margin:auto;padding:30px 24px}
+aside{background:white;border:1px solid var(--line);border-radius:16px;padding:18px;align-self:start}aside label{font-weight:850}section{min-width:0}
+h1,h2,p{margin:0 0 12px}h1{font-size:clamp(28px,4vw,48px);font-weight:950;line-height:1.04;letter-spacing:-.04em}h2{font-size:16px;margin-top:18px}
+select,input,textarea,button{font:inherit;width:100%;padding:10px 12px;border:1px solid #bbc3d2;border-radius:9px;background:#fff;color:inherit}
+button{cursor:pointer;background:var(--night);color:#fff;border-color:var(--night);font-weight:850}button:disabled{opacity:.55;cursor:default}
+button:hover:not(:disabled){background:var(--blue)}:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+label{display:block;margin:10px 0 4px}form{display:grid;gap:8px;margin-bottom:16px}textarea{min-height:110px;resize:vertical}
+#question-form{padding:18px;background:white;border:1px solid var(--line);border-top:4px solid var(--coral);border-radius:15px}
+#question-form button{background:var(--blue);border-color:var(--blue)}#question-form button:hover:not(:disabled){background:var(--night)}
+article{background:#fff;border:1px solid var(--line);border-radius:12px;padding:17px;margin:12px 0;overflow-wrap:anywhere}
+article h3{margin:0 0 8px}article p{white-space:pre-wrap}a{color:var(--blue);font-weight:800}small{display:block;color:#344768;margin-bottom:10px}li{margin-bottom:13px}
+#notice{color:#8e2c32;min-height:20px}.paper-title{font-weight:850}.empty{color:#344768}
+.library{background:#fff;border:1px solid var(--line);border-left:4px solid var(--mint);border-radius:12px;padding:14px;margin:16px 0}
+summary{cursor:pointer;font-weight:850}.library form{grid-template-columns:1fr auto;margin:12px 0}
+.save-paper{width:auto;padding:6px 10px;font-size:13px;margin:4px 0}blockquote{border-left:3px solid var(--mint);padding-left:12px;margin:8px 0 14px}
+@media(max-width:720px){main{grid-template-columns:1fr;gap:16px;padding:18px}aside{padding:14px}}
 </style>
-<header>Aingstrom</header>
+<header><div class="brand"><img src="/brand/icon.svg" width="38" height="38" alt=""><span>Aingstrom</span></div></header>
 <main>
 <aside aria-label="Проекты и чаты">
 <label for="projects">Проект</label><select id="projects"></select>
@@ -29,9 +36,9 @@ article h3{margin:0 0 8px}article p{white-space:pre-wrap} a{color:#176653} small
 <form id="chat-form"><input name="title" maxlength="120" placeholder="Название чата" aria-label="Название чата" required><button>Создать чат</button></form>
 </aside>
 <section>
-<h1>Обзор литературы</h1>
+<h1>Исследовательский чат</h1>
 <p id="notice" role="status"></p>
-<form id="question-form"><label for="question">Исследовательский вопрос</label><textarea id="question" name="question" maxlength="4000" required placeholder="Например, в каких условиях гибридный RRF улучшает Recall@5?"></textarea><button>Найти литературу</button></form>
+<form id="question-form"><label for="kind">Режим</label><select id="kind" name="kind"><option value="literature">Поиск литературы</option><option value="library">Спросить библиотеку</option></select><label for="question">Исследовательский вопрос</label><textarea id="question" name="question" maxlength="4000" required placeholder="Например, что говорится о BM25?"></textarea><button>Отправить</button></form>
 <details class="library" id="library">
 <summary>Библиотека проекта</summary>
 <form id="library-form"><input name="query" maxlength="2000" placeholder="Поиск по сохранённым статьям" aria-label="Поиск по сохранённым статьям"><button>Найти</button></form>
@@ -116,8 +123,20 @@ async function history(){
   for(const run of items){
     const card=element(runs,'article','');
     element(card,'h3',run.question);
-    element(card,'small',labels[run.status]+(run.review?' · Trust Guard '+run.review.guard.verdict:''));
+    const mode=run.kind==='library'?'Ответ по библиотеке':'Обзор литературы';
+    element(card,'small',mode+' · '+labels[run.status]+(run.review?.guard?' · Trust Guard '+run.review.guard.verdict:''));
     if(!run.review)continue;
+    if(run.kind==='library'){
+      if(!run.review.claims.length)element(card,'p','В библиотеке недостаточно подтверждённых сведений для ответа.');
+      for(const claim of run.review.claims){
+        const paragraph=element(card,'p',claim.text+' ');
+        paperLink(paragraph,claim.url);
+        const details=element(card,'details','');
+        element(details,'summary','Фрагмент источника');
+        element(details,'blockquote',claim.quote);
+      }
+      continue;
+    }
     const list=element(card,'ol','');
     for(const paper of run.review.artifact.papers){
       const item=element(list,'li','');

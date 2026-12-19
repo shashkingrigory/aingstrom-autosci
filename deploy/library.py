@@ -26,7 +26,7 @@ def save_paper(db, project_id, run_id, doi):
         raise ValueError("Project not found")
     run = db.execute("""
         SELECT runs.review FROM runs JOIN chats ON chats.id = runs.chat_id
-        WHERE runs.id=%s AND chats.project_id=%s AND runs.status='completed'
+        WHERE runs.id=%s AND chats.project_id=%s AND runs.status='completed' AND runs.kind='literature'
     """, (run_id, project_id)).fetchone()
     if not run:
         raise ValueError("Accepted review not found")
