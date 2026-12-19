@@ -33,12 +33,17 @@ def connect():
     return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, connect_timeout=5)
 
 
-def research(question, kind, evidence=()):
+def research(question, kind, evidence=(), checkpoint=None):
     with TemporaryDirectory(prefix="aingstrom-") as directory:
         workspace = Path(directory)
         (workspace / "request.json").write_text(
-            json.dumps({"question": question, "kind": kind, "evidence": evidence}), encoding="utf-8"
+            json.dumps({"question": question, "kind": kind, "evidence": evidence, "resume": checkpoint is not None}),
+            encoding="utf-8",
         )
+        memory = workspace / ".autosci/vault/active_memory.json"
+        if checkpoint is not None:
+            memory.parent.mkdir(parents=True)
+            memory.write_text(json.dumps(checkpoint), encoding="utf-8")
         with DeepSeekHarness(
             dsh_home=os.environ["DSH_HOME"],
             cwd=directory,
@@ -46,13 +51,16 @@ def research(question, kind, evidence=()):
             model=MODEL,
             patches=(str(DEPLOY / "openrouter.patch.yml"),),
             request_timeout_seconds=600,
+            env={"DATABASE_URL": "", "AINGSTROM_STAGING_PASSWORD": ""},
         ) as harness:
             session = harness.start_session()
             session.set_working_directory(directory)
             session.run("Call autosci_staging_literature exactly once, then stop.")
         if kind == "library":
             return json.loads((workspace / "answer.json").read_text(encoding="utf-8"))
-        state = json.loads((workspace / ".autosci/vault/active_memory.json").read_text(encoding="utf-8"))
+        state = json.loads(memory.read_text(encoding="utf-8"))
+        if kind == "flow":
+            return state
         reviews = state.get("literatureReviews", [])
         if not reviews:
             failure = next((e["action"] for e in reversed(state["events"]) if e["type"] == "failure"), "missing_review")
@@ -82,7 +90,7 @@ def work(library):
                         UPDATE runs SET status = 'running', attempts = attempts + 1, updated_at = now()
                         WHERE id = (SELECT id FROM runs WHERE status = 'queued'
                                     ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-                        RETURNING id, chat_id, question, kind
+                        RETURNING id, chat_id, question, kind, review
                     """).fetchone()
                     db.commit()
                     if not run:
@@ -93,12 +101,25 @@ def work(library):
                         if kind == "library":
                             project = db.execute("SELECT project_id FROM chats WHERE id=%s", (run["chat_id"],)).fetchone()
                             db.commit()
-                            matches = library.search(connect, project["project_id"], question[:2000])
+                            matches = library.search(connect, project["project_id"], question[:2000], excerpts_only=True)
                             evidence = [
                                 {"id": hit["evidence_id"], "title": hit["title"], "text": hit["text"], "url": hit["sources"][0]}
-                                for hit in matches if hit["sources"]
+                                for hit in matches if hit["sources"] and hit["text"]
                             ]
                             review = research(question, kind, evidence) if evidence else {"claims": []}
+                        elif kind == "flow":
+                            review = run["review"]
+                            for expected in ("ideation", "experiment"):
+                                if review and review["stage"] in (expected, "experiment"):
+                                    continue
+                                for _ in range(2):
+                                    review = research(question, kind, checkpoint=review)
+                                    db.execute("UPDATE runs SET review=%s, updated_at=now() WHERE id=%s", (Jsonb(review), run["id"]))
+                                    db.commit()
+                                    if review["stage"] == expected:
+                                        break
+                                if review["stage"] != expected:
+                                    raise RuntimeError(f"SciFlow stopped at {review['stage']}")
                         else:
                             review = research(question, kind)
                     except Exception as error:
@@ -223,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                     question = text_field(payload, "question", 4000)
                     chat_id = UUID(text_field(payload, "chat_id", 36))
                     kind = payload.get("kind", "literature")
-                    if kind not in ("literature", "library"):
+                    if kind not in ("literature", "library", "flow"):
                         raise ValueError("Invalid run type")
                     db.execute("INSERT INTO runs(id,chat_id,question,kind) VALUES (%s,%s,%s,%s)",
                                (record_id, chat_id, question, kind))

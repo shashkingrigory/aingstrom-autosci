@@ -38,7 +38,7 @@ summary{cursor:pointer;font-weight:850}.library form{grid-template-columns:1fr a
 <section>
 <h1>Исследовательский чат</h1>
 <p id="notice" role="status"></p>
-<form id="question-form"><label for="kind">Режим</label><select id="kind" name="kind"><option value="literature">Поиск литературы</option><option value="library">Спросить библиотеку</option></select><label for="question">Исследовательский вопрос</label><textarea id="question" name="question" maxlength="4000" required placeholder="Например, что говорится о BM25?"></textarea><button>Отправить</button></form>
+<form id="question-form"><label for="kind">Режим</label><select id="kind" name="kind"><option value="literature">Поиск литературы</option><option value="library">Спросить библиотеку</option><option value="flow">SciFlow · литература и гипотеза</option></select><label for="question">Исследовательский вопрос</label><textarea id="question" name="question" maxlength="4000" required placeholder="Например, что говорится о BM25?"></textarea><button>Отправить</button></form>
 <details class="library" id="library">
 <summary>Библиотека проекта</summary>
 <form id="library-form"><input name="query" maxlength="2000" placeholder="Поиск по сохранённым статьям" aria-label="Поиск по сохранённым статьям"><button>Найти</button></form>
@@ -123,6 +123,21 @@ async function history(){
   for(const run of items){
     const card=element(runs,'article','');
     element(card,'h3',run.question);
+    if(run.kind==='flow'){
+      const flow=run.review;
+      const progress={literature:'Поиск литературы',ideation:'Формулировка гипотезы',experiment:'Контрольная точка перед экспериментом'};
+      element(card,'small','SciFlow · '+(run.status==='failed'?'Прогон остановлен':flow?progress[flow.stage]:labels[run.status]));
+      for(const entry of flow?.history??[]){
+        element(card,'h4',(entry.stage==='literature'?'Literature':'Ideation')+' · Trust Guard '+entry.guard.verdict);
+        if(entry.stage==='literature'){
+          const papers=element(card,'ul','');
+          for(const paper of entry.artifact.papers)paperLink(element(papers,'li',paper.title+' '),paper.url);
+        }else{
+          element(card,'p',entry.artifact.hypothesis);
+        }
+      }
+      continue;
+    }
     const mode=run.kind==='library'?'Ответ по библиотеке':'Обзор литературы';
     element(card,'small',mode+' · '+labels[run.status]+(run.review?.guard?' · Trust Guard '+run.review.guard.verdict:''));
     if(!run.review)continue;

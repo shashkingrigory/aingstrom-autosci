@@ -63,7 +63,7 @@ class LibraryIndex:
         self.store = TenantStore(Path(self.directory.name) / "library.lbug")
         self.lock = RLock()
 
-    def search(self, connect, project_id, query):
+    def search(self, connect, project_id, query, *, excerpts_only=False):
         with self.lock:
             with connect() as db:
                 rows = list_papers(db, project_id)
@@ -71,7 +71,12 @@ class LibraryIndex:
             snapshot = Snapshot(title="Project library", revision=len(rows),
                                 papers=[row["paper"] for row in rows], artifacts=[])
             self.store.sync(project, snapshot)
-            return self.store.search(Search(query=query, limit=8), project_id=project)
+            matches = self.store.search(Search(query=query, limit=8), project_id=project)
+            if excerpts_only:
+                excerpts = {row["paper"]["url"]: row["paper"]["excerpt"] for row in rows}
+                for match in matches:
+                    match["text"] = next((excerpts[url][:3500] for url in match["sources"] if url in excerpts), "")
+            return matches
 
     def close(self):
         self.store.close()

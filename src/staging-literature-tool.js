@@ -2,8 +2,9 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { child, runLiteratureCommand } from './dsh.js'
-import { guardSchema, validate } from './artifacts.js'
-import { initialize } from './sciflow.js'
+import { guardSchema, schemas, validate } from './artifacts.js'
+import { initialize, runResearch, status } from './sciflow.js'
+import { guardInstructions, instructions } from './prompts.js'
 
 export const name = 'autosci-staging-literature'
 export const inject = ['tools', 'subagents', 'workingDirectory']
@@ -50,11 +51,25 @@ export function apply(ctx) {
     async execute(_args, { agent, signal }) {
       if (!agent) throw new Error('AutoSci staging requires a DSH session')
       const workspace = await ctx.workingDirectory.ensure(agent, signal)
-      const { question, kind, evidence } = JSON.parse(await readFile(join(workspace, 'request.json'), 'utf8'))
+      const { question, kind, evidence, resume } = JSON.parse(await readFile(join(workspace, 'request.json'), 'utf8'))
       if (kind === 'library') {
         const answer = await answerLibrary(ctx, agent, workspace, question, evidence, signal)
         await writeFile(join(workspace, 'answer.json'), JSON.stringify(answer), { flag: 'wx' })
         return 'Library answer saved.'
+      }
+      if (kind === 'flow') {
+        const state = resume ? await status(workspace) : await initialize(workspace, question)
+        const stage = state.stage
+        if (!['literature', 'ideation'].includes(stage)) return 'SciFlow is paused before Experiment.'
+        const preset = stage === 'literature' ? 'autosci-literature' : 'autosci'
+        const outcome = await runResearch(workspace, {
+          signal, maxSteps: 1,
+          produce: (context, phase) => child(ctx, agent, stage, preset,
+            instructions[stage], schemas[stage], context, phase),
+          review: (context, phase) => child(ctx, agent, 'trust-guard', preset,
+            guardInstructions, guardSchema, context, phase),
+        })
+        return `SciFlow checkpoint: ${outcome.state.stage} (${outcome.stop}).`
       }
       await initialize(workspace, question)
       const result = await runLiteratureCommand(ctx, agent, workspace, '', signal)
